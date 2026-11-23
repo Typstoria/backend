@@ -132,6 +132,51 @@ describe('P9 offline maintenance and storage reachability', () => {
       await runner.release();
     }
   });
+  it('retains cover bytes after PDF history cleanup and retains queued preview work', async () => {
+    const stored = await storage.put(owner.id, pngResource);
+    const cover = await db.manager.save(Blob, {
+      ...stored,
+      ownerId: owner.id,
+      mediaType: 'image/png',
+      createdAt: old,
+    });
+    const task = (
+      await http()
+        .post(`/api/projects/${project.projectId}/compilations`)
+        .auth(token, { type: 'bearer' })
+        .send({ revisionId: project.revisionId })
+        .expect(202)
+    ).body as { id: number };
+    await db.manager.update(
+      CompileJob,
+      { id: task.id },
+      {
+        status: 'succeeded',
+        finishedAt: old,
+        previewStatus: 'queued',
+        previewAvailableAt: old,
+      },
+    );
+    await db.manager.update(
+      Project,
+      { id: project.projectId },
+      {
+        previewBlobId: cover.id,
+        previewRevisionId: project.revisionId,
+        previewJobId: task.id,
+        previewVersion: stored.sha256,
+      },
+    );
+    await age(join(root, 'blobs', stored.storageKey));
+    await offline();
+    await maintain(db, config.environment, true);
+    expect(await db.manager.countBy(CompileJob, { id: task.id })).toBe(1);
+    await db.manager.update(CompileJob, { id: task.id }, { previewStatus: 'ready' });
+    await maintain(db, config.environment, true);
+    expect(await db.manager.countBy(CompileJob, { id: task.id })).toBe(0);
+    expect(await db.manager.countBy(Blob, { id: cover.id })).toBe(1);
+    expect(await storage.read(owner.id, stored)).toEqual(pngResource);
+  });
   it('rolls back a dry run, then frees expired artifacts/uploads and orphan bytes while retaining historical files', async () => {
     const attached = (
       await http()

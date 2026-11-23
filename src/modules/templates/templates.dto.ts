@@ -64,6 +64,7 @@ export class TemplateMaterialDto {
   sha256!: string;
 }
 export class TemplatePreviewDto {
+  directories!: string[];
   title!: string;
   description!: string;
   includeContext!: boolean;

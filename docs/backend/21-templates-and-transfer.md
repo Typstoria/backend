@@ -21,7 +21,7 @@
 5. `DELETE /templates/:id/shares/:shareId` одразу відкликає посилання. Неправильний, прострочений та відкликаний token однаково повертають 404; попередня успішна копія лишається доступною отримувачу. Список `/templates/:id/shares` повертає лише metadata, без secrets.
 6. `GET /projects/:p/export?profile=document&revisionId=123` — ZIP джерел, ресурсів і entrypoint. `profile=project` явно додає context text і матеріали. `POST /projects/import`, multipart поля `file` (ZIP), `title` і необов’язкове `entrypoint`, плюс `Idempotency-Key`, атомарно створює новий проєкт. Для ZIP без manifest із кількома `.typ` повертається `ENTRYPOINT_REQUIRED` зі списком кандидатів; повторити з вибраним entrypoint.
 
-Share URL має вигляд `PUBLIC_WEB_URL/templates/shared#<token>`: frontend читає fragment і передає секрет заголовком, а не query/path. Frontend-сторінка відкриття посилання — окрема інтеграція; усі backend-операції доступні у Swagger. Копіювання та імпорт — web-only; PAT/OAuth MCP credentials не отримують прямого запису в обхід proposals.
+Share URL має вигляд `PUBLIC_WEB_URL/templates/shared#<token>`: frontend читає fragment і передає секрет заголовком, а не query/path. Frontend-сторінка відкриття посилання — окрема інтеграція; усі backend-операції доступні у Swagger. Копіювання та імпорт — web-only; OAuth MCP credentials не отримують прямого запису в обхід proposals.
 
 ## Склад знімка та приватність
 
@@ -52,7 +52,7 @@ TemplateVersion зберігає архів у приватному Blob вла�
 }
 ```
 
-Project profile додатково має `contextText` і `materials` із name/filename/mediaType/sha256/path. Оригінали матеріалів розташовані у `.typstoria/materials/0`, `/1`, …; ці шляхи не додаються до Typst file tree. Manifest перевіряється strict schema: listed files мусять існувати, hashes збігатися, сторонніх файлів не має бути. Entrypoint override не може суперечити manifest.
+Обидва профілі зберігають explicit порожні папки в optional `directories` manifest; копія шаблону також їх відновлює. Project profile додатково має `contextText` і `materials` із name/filename/mediaType/sha256/path. Оригінали матеріалів розташовані у `.typstoria/materials/0`, `/1`, …; ці шляхи не додаються до Typst file tree. Manifest перевіряється strict schema: listed files мусять існувати, hashes збігатися, сторонніх файлів не має бути. Entrypoint override не може суперечити manifest.
 
 Без manifest імпортуються звичайні файли дерева. PNG/JPEG/GIF/WebP/PDF/fonts визначаються як ресурси з перевіркою extension/MIME/bytes; інші файли — як валідний UTF-8 текст без NUL. Єдиний текстовий `.typ` може бути entrypoint автоматично; інакше потрібне явне поле. Неправильний синтаксис Typst не блокує імпорт: компіляція виконується окремо.
 

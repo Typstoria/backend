@@ -58,7 +58,9 @@ export class RevisionDiffService {
     projectId: number,
     fromSnapshotId: number,
     toSnapshotId: number,
-  ): Promise<Pick<RevisionDiffDto, 'files' | 'context' | 'entrypoint' | 'materials'>> {
+  ): Promise<
+    Pick<RevisionDiffDto, 'files' | 'context' | 'entrypoint' | 'materials' | 'directories'>
+  > {
     requireScope(actor, 'documents:read', 'context:read');
     await this.projects.ownedProject(this.database.manager, actor, projectId);
     const load = async (id: number) => {
@@ -218,6 +220,14 @@ export class RevisionDiffService {
     return {
       materials,
       files: changes.map((change) => change.result),
+      directories: {
+        added: after.snapshot.directories
+          .filter((path) => !before.snapshot.directories.includes(path))
+          .sort(),
+        deleted: before.snapshot.directories
+          .filter((path) => !after.snapshot.directories.includes(path))
+          .sort(),
+      },
       context,
       entrypoint: {
         changed: before.snapshot.mainFileId !== after.snapshot.mainFileId,

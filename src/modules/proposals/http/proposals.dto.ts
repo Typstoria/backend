@@ -100,6 +100,7 @@ export class ProposalCandidateDto extends PickType(ProjectChangesDto, ['operatio
   contextText!: string;
   materials!: MaterialMetadataDto[];
   tree!: ProjectFileDto[];
+  directories!: string[];
 }
 
 export class ProposalTextFileDto extends ProjectFileDto {
@@ -110,6 +111,7 @@ export class ProposalTextFileDto extends ProjectFileDto {
 export class ProposalDiffDto extends PickType(RevisionDiffDto, [
   'files',
   'materials',
+  'directories',
   'context',
   'entrypoint',
 ] as const) {

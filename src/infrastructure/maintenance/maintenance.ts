@@ -51,6 +51,7 @@ export async function maintain(
         'compileHistory',
         `DELETE FROM compile_jobs WHERE id IN (
         SELECT j.id FROM compile_jobs j WHERE j.status NOT IN ('queued','running')
+        AND (j.preview_status IS NULL OR j.preview_status NOT IN ('queued','running'))
         AND j.finished_at<now()-interval '30 days' AND (j.artifact_blob_id IS NULL OR j.artifact_expires_at<=now())
         AND NOT EXISTS(SELECT 1 FROM proposal_validations v WHERE v.compile_job_id=j.id) LIMIT ${BATCH})`,
       );
@@ -116,6 +117,7 @@ export async function maintain(
          AND NOT EXISTS(SELECT 1 FROM material_versions m WHERE m.blob_id=b.id)
          AND NOT EXISTS(SELECT 1 FROM staged_uploads u WHERE u.blob_id=b.id)
          AND NOT EXISTS(SELECT 1 FROM compile_jobs j WHERE j.artifact_blob_id=b.id)
+         AND NOT EXISTS(SELECT 1 FROM projects p WHERE p.preview_blob_id=b.id)
          AND NOT EXISTS(SELECT 1 FROM template_versions t WHERE t.archive_blob_id=b.id) LIMIT ${BATCH})`,
       );
       // Validate even deferred constraints before any physical deletion or a dry-run report.

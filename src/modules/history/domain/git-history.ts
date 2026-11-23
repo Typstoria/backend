@@ -14,6 +14,7 @@ export interface GitRevisionInput {
   revision: ProjectRevision;
   mainFileId: number;
   contextText: string;
+  directories?: string[];
   manifestHash: string;
   files: (DraftFile & { bytes: Buffer })[];
   materials?: (DraftMaterial & { bytes: Buffer })[];

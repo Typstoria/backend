@@ -1,4 +1,4 @@
-import { SandboxTypstRunner } from '../../src/modules/compilation/infrastructure/sandbox-typst-runner';
+import { hasRealTypstRunner, realTypstRunner } from '../fixtures/typst-runner';
 import 'dotenv/config';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -154,6 +154,30 @@ describe('proposal review lifecycle', () => {
     if (root) await rm(root, { recursive: true, force: true });
   });
 
+  it('retains explicit directories through folder-only candidate review and later edits', async () => {
+    const proposal = await create([{ type: 'createDirectory', path: 'empty' }]);
+    const candidate = await client()
+      .get(`${path()}/proposals/${proposal.id}/candidate`)
+      .auth(token, { type: 'bearer' })
+      .expect(200);
+    expect(candidate.body.directories).toEqual(['empty']);
+    const validation = await validated(proposal);
+    expect(validation.status).toBe('not_required');
+    const accepted = await accept(proposal, validation).expect(201);
+    expect((await state().expect(200)).body.directories).toEqual(['empty']);
+    const next = await create(
+      [{ type: 'updateContext', content: 'new context' }],
+      accepted.body.revisionId,
+    );
+    const nextCandidate = await client()
+      .get(`${path()}/proposals/${next.id}/candidate`)
+      .auth(token, { type: 'bearer' })
+      .expect(200);
+    expect(nextCandidate.body.directories).toEqual(['empty']);
+    await accept(next, await validated(next)).expect(201);
+    expect((await state().expect(200)).body.directories).toEqual(['empty']);
+  });
+
   it('keeps candidate text and new files out of the accepted document until review', async () => {
     const proposal = await create([
       ...operations(),
@@ -236,6 +260,10 @@ describe('proposal review lifecycle', () => {
       .auth(token, { type: 'bearer' })
       .expect(200);
     expect(preview.headers['content-type']).toContain('application/pdf');
+    expect(
+      (await database.manager.findOneByOrFail(CompileJob, { id: validation.compileJobId! }))
+        .previewStatus,
+    ).toBeNull();
     const checked = await client()
       .get(`${path()}/proposals/${proposal.id}/validations/${validation.id}`)
       .auth(token, { type: 'bearer' })
@@ -710,13 +738,10 @@ describe('proposal review lifecycle', () => {
     expect((await state()).body.revision.id).toBe(project.revisionId);
   });
 
-  (process.env.TEST_TYPST_BINARY_PATH ? it : it.skip)(
+  (hasRealTypstRunner ? it : it.skip)(
     'compiles a real multi-file candidate with a PNG before acceptance',
     async () => {
-      const runner = new SandboxTypstRunner({
-        typstBinaryPath: process.env.TEST_TYPST_BINARY_PATH,
-        compileWorkPath: join(root, 'sandbox'),
-      } as AppConfigService);
+      const runner = realTypstRunner(join(root, 'sandbox'));
       compile.mockImplementation((input, signal) => runner.compile(input, signal));
       const upload = await client()
         .post(`${path()}/uploads`)

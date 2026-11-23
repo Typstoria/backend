@@ -73,6 +73,8 @@ npm run release:check -- --host-tools
 
 Для production задайте NODE_ENV=production, HOST=127.0.0.1, точні HTTPS PUBLIC_WEB_URL/CORS_ORIGINS/MCP_PUBLIC_ORIGIN, MCP_OAUTH_COOKIE_KEY і MAILJET settings, абсолютні persistent storage/binary paths. `TRUST_PROXY=loopback` вмикається лише для reverse proxy на цьому host. Довільний `true` не підтримується; за замовчуванням forwarded IP не довіряється.
 
+Шаблон systemd задає `TYPST_RUNNER=linux`: його cgroups сумісні з host Bubblewrap runner. Docker adapter потребує окремого watchdog поза service cgroup і відмовляє під `INVOCATION_ID`; цей unit не є Docker deployment template.
+
 `deploy/nginx.conf.example` показує HTTPS redirect, TLS, HTTP/1.1 WS upgrade, buffering off і upload/time limits для окремого API hostname. Замініть `.invalid` hostname й certificate paths, перевірте nginx config на сервері. Swagger production за замовчуванням вимкнений. PostgreSQL і storage не публікуються.
 
 Після встановлення user unit:
@@ -88,11 +90,11 @@ journalctl --user -u typstoria@api
 
 ## MCP client matrix
 
-| Client                               | Evidence                                                                                             | Status                |
-| ------------------------------------ | ---------------------------------------------------------------------------------------------------- | --------------------- |
-| Official TypeScript SDK client 2.4.0 | PostgreSQL/MCP integration: tools, resources, scopes, PAT, OAuth/PKCE, refresh/revoke, proposals/PDF | Automated local tests |
-| Independent real client №1           | User-selected app/version, read → proposal → PDF, OAuth/PAT, revoke/reconnect                        | Pending               |
-| Independent real client №2           | Another app/version, same scenarios                                                                  | Pending               |
+| Client                               | Evidence                                                                                        | Status                |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------- | --------------------- |
+| Official TypeScript SDK client 2.4.0 | PostgreSQL/MCP integration: tools, resources, scopes, OAuth/PKCE, refresh/revoke, proposals/PDF | Automated local tests |
+| Independent real client №1           | User-selected app/version, read → proposal → PDF, OAuth/PAT, revoke/reconnect                   | Pending               |
+| Independent real client №2           | Another app/version, same scenarios                                                             | Pending               |
 
 ## Що ще потрібно закрити
 

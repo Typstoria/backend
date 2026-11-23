@@ -1,4 +1,5 @@
 import { createToken, hashToken } from '../../src/modules/identity/domain/tokens';
+import { boundedMaintenanceQuery } from '../../src/infrastructure/database/bounded-maintenance-query';
 import {
   IdentityChallenge,
   ChallengeKind,
@@ -11,7 +12,7 @@ import { join } from 'node:path';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
-import { DataSource, In } from 'typeorm';
+import { DataSource } from 'typeorm';
 import { AppModule } from '../../src/app.module';
 import { configureApplication } from '../../src/bootstrap/configure-application';
 import { AppConfigService } from '../../src/config/app-config.service';
@@ -170,8 +171,15 @@ describe('P9 owner-wide quotas and project event streams', () => {
       abort.abort();
     }
     app.get(ProjectEvents).onModuleDestroy();
-    await db.manager.delete(User, { id: In(accounts) });
-  });
+    await db.transaction(async (manager) => {
+      await boundedMaintenanceQuery(
+        manager.queryRunner!,
+        'DELETE FROM users WHERE id=ANY($1::int[])',
+        [accounts],
+      );
+      await boundedMaintenanceQuery(manager.queryRunner!, 'SET CONSTRAINTS ALL IMMEDIATE');
+    });
+  }, 90_000);
   afterAll(async () => {
     await app?.close();
     await rm(root, { recursive: true, force: true });
@@ -292,13 +300,17 @@ describe('P9 owner-wide quotas and project event streams', () => {
       .expect(201);
   });
   it('bounds restore revisions even when all revisions reuse a single snapshot', async () => {
-    await db.query(
-      `WITH ids AS (SELECT g AS number,nextval('project_revisions_id_seq') AS id FROM generate_series(2,$2) g)
+    await db.transaction(async (manager) => {
+      await boundedMaintenanceQuery(
+        manager.queryRunner!,
+        `WITH ids AS (SELECT g AS number,nextval('project_revisions_id_seq') AS id FROM generate_series(2,$2) g)
       INSERT INTO project_revisions(id,project_id,number,parent_revision_id,snapshot_id,actor_id,channel,operation,summary)
       SELECT ids.id,r.project_id,ids.number,COALESCE(lag(ids.id) OVER (ORDER BY ids.number),r.id),r.snapshot_id,r.actor_id,'web','restore','Quota fixture'
       FROM ids CROSS JOIN project_revisions r WHERE r.id=$1`,
-      [project.revisionId, OWNER_LIMITS.revisions],
-    );
+        [project.revisionId, OWNER_LIMITS.revisions],
+      );
+      await boundedMaintenanceQuery(manager.queryRunner!, 'SET CONSTRAINTS ALL IMMEDIATE');
+    });
     await db.query('ANALYZE project_revisions');
     await db.query('UPDATE projects SET next_revision_number=$2 WHERE id=$1', [
       project.projectId,
@@ -321,7 +333,7 @@ describe('P9 owner-wide quotas and project event streams', () => {
     });
     await http().post('/api/auth/delete-account').send({ token: deletionToken }).expect(204);
     expect(await db.manager.countBy(User, { id: owner.id })).toBe(0);
-  });
+  }, 90_000);
   it('bounds snapshots independently of accepted revision count', async () => {
     await db.query(
       `WITH copies AS (

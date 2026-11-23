@@ -28,6 +28,7 @@ export interface BundleMaterial {
   bytes: Buffer;
 }
 export interface TransferBundle {
+  directories?: string[];
   entrypoint: string;
   contextText: string;
   files: BundleFile[];
@@ -46,6 +47,7 @@ const manifestSchema = z.strictObject({
   profile: z.enum(['document', 'project']),
   entrypoint: z.string().min(1).max(1024),
   files: z.array(metadata).min(1).max(500),
+  directories: z.array(z.string().min(1).max(1024)).max(500).optional(),
   contextText: z.string().max(1048576).optional(),
   materials: z
     .array(
@@ -92,6 +94,7 @@ export async function importBundle(
   let contextText = '',
     entrypoint = entrypointOverride;
   const materials: BundleMaterial[] = [];
+  let directories: string[] = [];
   const used = new Set<string>();
   if (manifestBytes) {
     if (manifestBytes.length > 2 * 1024 * 1024) invalid('Manifest is limited to 2 MiB');
@@ -111,6 +114,7 @@ export async function importBundle(
       invalid('Entrypoint override conflicts with the manifest');
     entrypoint = manifest.entrypoint;
     contextText = manifest.contextText ?? '';
+    directories = [...new Set((manifest.directories ?? []).map(normalizedProjectPath))].sort();
     used.add(MANIFEST_PATH);
     if (manifest.profile === 'document' && (contextText || (manifest.materials?.length ?? 0) > 0))
       invalid('Document profile cannot include context or materials');
@@ -177,7 +181,13 @@ export async function importBundle(
       });
     entrypoint = candidates[0]!.path;
   }
-  const bundle = { entrypoint: normalizedProjectPath(entrypoint), files, materials, contextText };
+  const bundle = {
+    entrypoint: normalizedProjectPath(entrypoint),
+    files,
+    materials,
+    contextText,
+    ...(directories.length ? { directories } : {}),
+  };
   validateBundle(bundle);
   return bundle;
 }
@@ -193,9 +203,10 @@ export function validateBundle(bundle: TransferBundle): void {
     sha256: contentHash(f.bytes),
     sizeBytes: f.bytes.length,
   }));
-  applyTextChanges({ mainFileId: 0, contextText: bundle.contextText, files }, [
-    { type: 'setEntrypoint', path: bundle.entrypoint },
-  ]);
+  applyTextChanges(
+    { mainFileId: 0, contextText: bundle.contextText, files, directories: bundle.directories },
+    [{ type: 'setEntrypoint', path: bundle.entrypoint }],
+  );
   const total =
     bundle.files.reduce((s, f) => s + f.bytes.length, Buffer.byteLength(bundle.contextText)) +
     bundle.materials.reduce((s, m) => s + m.bytes.length, 0);
@@ -230,6 +241,7 @@ export function bundleEntries(bundle: TransferBundle, profile: TransferProfile):
     version: 1,
     profile,
     entrypoint: selected.entrypoint,
+    ...(selected.directories?.length ? { directories: [...selected.directories].sort() } : {}),
     files: selected.files.map((f) => ({
       path: f.path,
       contentKind: f.contentKind,

@@ -37,6 +37,18 @@ const workerEnvironmentSchema = databaseEnvironmentSchema.extend({
   GITHUB_WEBHOOK_SECRET: optionalSetting(z.string().min(32)),
   TINYMIST_BINARY_PATH: z.string().trim().min(1).default('/usr/local/bin/tinymist'),
   EDITOR_WORK_PATH: z.string().trim().min(1).default('.local/editor'),
+  TYPST_RUNNER: z.enum(['docker', 'linux']).default('docker'),
+  TYPST_DOCKER_BINARY_PATH: z.string().trim().min(1).default('docker'),
+  TYPST_DOCKER_IMAGE: z
+    .string()
+    .trim()
+    .regex(
+      /^[a-z0-9][a-z0-9./:_-]*@sha256:[a-f0-9]{64}$/,
+      'Use a digest-pinned Docker image reference',
+    )
+    .default(
+      'ghcr.io/typst/typst:0.14.2@sha256:b756590c0713ca5707654f3035e345c1d25dece2051817c11cc5591ae89992d4',
+    ),
   COMPILE_WORK_PATH: z.string().trim().min(1).default('.local/compile'),
   RETENTION_DELETED_PROJECT_DAYS: z.coerce.number().int().min(1).max(3650).default(30),
   RETENTION_PROPOSAL_DAYS: z.coerce.number().int().min(1).max(3650).default(30),

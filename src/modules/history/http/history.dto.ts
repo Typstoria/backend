@@ -88,6 +88,11 @@ export class MaterialDiffDto {
   @ApiProperty({ type: MaterialMetadataDto, nullable: true }) after!: MaterialMetadataDto | null;
 }
 
+export class DirectoryDiffDto {
+  added!: string[];
+  deleted!: string[];
+}
+
 export class RevisionDiffDto {
   materials!: MaterialDiffDto[];
   @ApiProperty(entityIdSchema) fromRevisionId!: number;
@@ -95,6 +100,7 @@ export class RevisionDiffDto {
   @ApiProperty({ enum: ['pending', 'ready', 'failed'] }) fromHistorySyncStatus!: HistorySyncStatus;
   @ApiProperty({ enum: ['pending', 'ready', 'failed'] }) toHistorySyncStatus!: HistorySyncStatus;
   files!: FileDiffDto[];
+  directories!: DirectoryDiffDto;
   context!: ContextDiffDto;
   entrypoint!: EntrypointDiffDto;
 }

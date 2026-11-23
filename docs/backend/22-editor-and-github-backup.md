@@ -13,7 +13,7 @@
 5. Щоб зберегти результат, виконайте звичайний `POST /api/projects/{projectId}/changes` із `baseRevisionId` і `updateText`. PATCH буфера і preview **не створюють прийнятої ревізії**. Після save/зміни дерева відкрийте workspace на новій ревізії.
 6. `DELETE /api/editor-sessions/{id}` завершує процес, видаляє workspace і закриває доступ до його preview.
 
-Сесія прив’язана до конкретного web token. Інший token того самого користувача не відкриває її. PAT/OAuth MCP не можуть створювати чернетки. `GET /api/projects/{projectId}/outline?revisionId=11` читає прийнятий source outline без довготривалої editor session; те саме доступне MCP tool `get_outline` з `docs:read`.
+Сесія прив’язана до конкретного web token. Інший token того самого користувача не відкриває її. OAuth MCP не можуть створювати чернетки. `GET /api/projects/{projectId}/outline?revisionId=11` читає прийнятий source outline без довготривалої editor session; те саме доступне MCP tool `get_outline` з `docs:read`.
 
 ## WebSocket для frontend
 

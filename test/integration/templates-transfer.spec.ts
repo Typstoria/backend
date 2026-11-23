@@ -1,3 +1,5 @@
+import { AppConfigService } from '../../src/config/app-config.service';
+import { realTypstRunner } from '../fixtures/typst-runner';
 import 'dotenv/config';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -10,7 +12,6 @@ import request from 'supertest';
 import { DataSource, In } from 'typeorm';
 import { AppModule } from '../../src/app.module';
 import { configureApplication } from '../../src/bootstrap/configure-application';
-import { AppConfigService } from '../../src/config/app-config.service';
 import { User } from '../../src/modules/identity/infrastructure/persistence/entities/user.entity';
 import { SessionService } from '../../src/modules/identity/application/session.service';
 import { BlobStorage } from '../../src/modules/files/infrastructure/blob-storage';
@@ -18,7 +19,6 @@ import { LocalBlobStorage } from '../../src/modules/files/infrastructure/local-b
 import { Blob } from '../../src/modules/files/infrastructure/persistence/entities/blob.entity';
 import { CompileProcessor } from '../../src/modules/compilation/application/compile-processor.service';
 import { TypstRunner, type CompileResult } from '../../src/modules/compilation/domain/compilation';
-import { SandboxTypstRunner } from '../../src/modules/compilation/infrastructure/sandbox-typst-runner';
 import { ProjectCreatedDto, ProjectStateDto } from '../../src/modules/projects/http/projects.dto';
 import { Project } from '../../src/modules/projects/infrastructure/persistence/entities/project.entity';
 import { MaterialVersion } from '../../src/modules/context/material-version.entity';
@@ -161,10 +161,7 @@ describe('P7 templates, shares and ZIP transfer', () => {
     const list = await client().get('/api/templates/system').expect(200);
     expect(list.body).toHaveLength(3);
     if (process.env.TEST_TYPST_BINARY_PATH) {
-      const runner = new SandboxTypstRunner({
-        typstBinaryPath: process.env.TEST_TYPST_BINARY_PATH,
-        compileWorkPath: join(root, 'sandbox'),
-      } as AppConfigService);
+      const runner = realTypstRunner(join(root, 'sandbox'));
       compile.mockImplementation((input, signal) => runner.compile(input, signal));
     }
     for (const fixture of list.body as { key: string }[]) {
@@ -208,6 +205,7 @@ describe('P7 templates, shares and ZIP transfer', () => {
     await save([
       { type: 'updateText', fileId: project.mainFileId, content: '= Frozen content' },
       { type: 'updateContext', content: 'secret context' },
+      { type: 'createDirectory', path: 'empty/nested' },
     ]);
     const frozenRevision = project.revisionId;
     await client()
@@ -235,6 +233,7 @@ describe('P7 templates, shares and ZIP transfer', () => {
     expect(JSON.stringify(preview.body)).not.toContain('projectId');
     const result = await copy(t.id).expect(201);
     const copied = result.body as ProjectCreatedDto;
+    expect((await state(copied.projectId)).directories).toEqual(['empty/nested']);
     expect(copied.revisionNumber).toBe(1);
     expect(copied.mainFileId).not.toBe(project.mainFileId);
     const file = await client()

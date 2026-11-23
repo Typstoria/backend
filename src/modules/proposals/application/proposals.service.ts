@@ -294,6 +294,7 @@ export class ProposalsService {
       mainFileId: snapshot.mainFileId,
       contextText: snapshot.contextText,
       materials: await readMaterials(this.database.manager, projectId, snapshot.id),
+      directories: [...snapshot.directories].sort(),
       tree: files.map(this.fileMetadata),
     };
   }
@@ -678,6 +679,7 @@ export class ProposalsService {
       {
         mainFileId: base.mainFileId,
         contextText: base.contextText,
+        directories: base.directories,
         files: await readSnapshotFiles(this.database.manager, projectId, base.id, actor.userId),
       },
       input.operations,

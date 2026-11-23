@@ -146,6 +146,7 @@ export class ProjectEvents implements OnModuleDestroy {
       SELECT 'audit' AS kind, action AS state,count(*)::text AS count,max(id)::text AS latest,'0' AS attempt
         FROM audit_events WHERE project_id=$1 GROUP BY action
       UNION ALL SELECT 'compile',status,count(*)::text,max(id)::text,sum(attempts)::text FROM compile_jobs WHERE project_id=$1 GROUP BY status
+      UNION ALL SELECT 'preview',preview_status,count(*)::text,max(id)::text,sum(preview_attempts)::text FROM compile_jobs WHERE project_id=$1 AND preview_status IS NOT NULL GROUP BY preview_status
       UNION ALL SELECT 'history',status,count(*)::text,max(revision_id)::text,sum(attempts)::text FROM git_revision_mappings WHERE project_id=$1 GROUP BY status
       UNION ALL SELECT 'material',status,count(*)::text,max(id)::text,sum(attempts)::text FROM material_versions WHERE project_id=$1 GROUP BY status
       UNION ALL SELECT 'backup',status,count(*)::text,max(id)::text,sum(attempts)::text FROM backup_runs WHERE project_id=$1 GROUP BY status

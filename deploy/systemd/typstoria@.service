@@ -6,6 +6,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 WorkingDirectory=/srv/typstoria/backend
+Environment=TYPST_RUNNER=linux
 EnvironmentFile=/srv/typstoria/secrets.env
 ExecStart=/srv/typstoria/backend/deploy/run-service.sh %i
 Restart=on-failure

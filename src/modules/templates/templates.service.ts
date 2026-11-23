@@ -364,6 +364,7 @@ export class TemplatesService {
       includeContext,
       entrypoint: bundle.entrypoint,
       contextText: bundle.contextText,
+      directories: bundle.directories ?? [],
       files: bundle.files.map((f) => ({
         path: f.path,
         contentKind: f.contentKind,

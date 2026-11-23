@@ -85,8 +85,9 @@ export async function materializeCatalog(
   directory: string | undefined,
   destination: string,
 ): Promise<string> {
-  await mkdir(join(destination, 'packages'), { recursive: true, mode: 0o700 });
-  await mkdir(join(destination, 'fonts'), { recursive: true, mode: 0o700 });
+  // The attempt parent remains private; sandbox UIDs can read the readonly bind mounts.
+  await mkdir(join(destination, 'packages'), { recursive: true, mode: 0o755 });
+  await mkdir(join(destination, 'fonts'), { recursive: true, mode: 0o755 });
   if (!directory) return catalogHash([]);
   const root = resolve(directory);
   const manifest = await readCatalog(directory);
@@ -97,8 +98,8 @@ export async function materializeCatalog(
     if (content.length !== file.sizeBytes || hash(content) !== file.sha256)
       throw new Error('Catalog integrity failure');
     const target = join(destination, file.path);
-    await mkdir(dirname(target), { recursive: true, mode: 0o700 });
-    await writeFile(target, content, { mode: 0o400, flag: 'wx' });
+    await mkdir(dirname(target), { recursive: true, mode: 0o755 });
+    await writeFile(target, content, { mode: 0o444, flag: 'wx' });
   }
   return manifest.sha256;
 }

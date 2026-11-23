@@ -11,6 +11,7 @@ import {
 import { readZip } from './zip';
 
 const source = (): TransferBundle => ({
+  directories: ['empty/nested'],
   entrypoint: 'main.typ',
   contextText: 'private notes',
   files: [

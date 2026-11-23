@@ -44,7 +44,7 @@
 
 Review candidate містить матеріали та operations; `/proposals/:id/materials/:materialId` і `/download` (query `version`) дозволяють прочитати витяг/оригінал до прийняття; diff містить `materials` і `annotationOperations`. Validation для material/annotation-only — `not_required`. Acceptance повторно перевіряє версії анотацій і атомарно застосовує весь batch. Ідемпотентний replay не дублює коментар. Annotation-only acceptance залишає ту саму accepted revision.
 
-MCP: `stage_material` (до 512 KiB inline), `get_material_version`, `list_materials`, `read_material`, `search_materials`, `read_proposal_material`, `list_annotations`. Upload вимагає `uploads:stage` + `context:read`; матеріали — `context:read`; анотації — новий `annotations:read` + `documents:read`. Усі правки MCP залишаються proposal з `changes:propose` та відповідними read scopes; застосування — web-only. Старим PAT/OAuth grants новий scope автоматично не додається.
+MCP: `stage_material` (до 512 KiB inline), `get_material_version`, `list_materials`, `read_material`, `search_materials`, `read_proposal_material`, `list_annotations`. Upload вимагає `uploads:stage` + `context:read`; матеріали — `context:read`; анотації — новий `annotations:read` + `documents:read`. Усі правки MCP залишаються proposal з `changes:propose` та відповідними read scopes; застосування — web-only. Старим OAuth grants новий scope автоматично не додається.
 
 ## Зберігання та обмеження
 

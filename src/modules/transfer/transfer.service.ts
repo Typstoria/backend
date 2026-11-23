@@ -67,6 +67,7 @@ export class TransferService {
     const bundle: TransferBundle = {
       entrypoint: files.find((f) => f.fileId === snapshot.mainFileId)!.path,
       contextText: includeContext ? snapshot.contextText : '',
+      directories: [...snapshot.directories],
       files: [],
       materials: [],
     };
@@ -199,6 +200,7 @@ export class TransferService {
       const draft: TextSnapshot = {
         mainFileId: -(bundle.files.findIndex((f) => f.path === bundle.entrypoint) + 1),
         contextText: bundle.contextText,
+        directories: bundle.directories ?? [],
         files: bundle.files.map((f, index) => {
           const blob = byHash.get(contentHash(f.bytes))!;
           return {

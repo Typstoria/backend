@@ -151,6 +151,7 @@ export class McpToolsService {
           manifestHash: state.revision.manifestHash,
           mainFileId: state.mainFileId,
           files: state.tree,
+          directories: state.directories,
         };
       },
     );

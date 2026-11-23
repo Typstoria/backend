@@ -66,7 +66,7 @@ Compile diagnostics повертають `range.start`/`range.end` у нульо
 
 ## БД та довгі каскади
 
-Міграція `1795408930820-StorageReferenceIndexes` додає 21 звичайний index для reference lookups/GC/cascades; дані та FK не змінюються. Source/candidate/material/archive/PDF references перевіряються без нових counter tables. Індекси присутні й у TypeORM metadata.
+Міграція `1795408930820-StorageReferenceIndexes` додає 21 звичайний index для reference lookups/GC/cascades; дані та FK не змінюються. Source/candidate/material/archive/PDF references перевіряються без нових counter tables. Індекси присутні й у TypeORM metadata. Після інтеграції обкладинок `1795460000000-ProjectPreviewReferenceIndexes` додає індекси `projects.preview_blob_id` та `preview_revision_id`; GC зберігає поточну обкладинку після очищення PDF jobs і не видаляє queued/running preview work.
 
 Звичайний SQL має server timeout трохи коротший за client query timeout: запит скасовується на сервері до завершення клієнтського очікування. Підтверджене видалення акаунта й offline maintenance використовують bounded bulk queries: server deadline 55 секунд, client 60 секунд. Deferred FK перевіряються явно перед COMMIT. Це дозволяє прибрати велику історію атомарно, не залишаючи непомічений DELETE після короткого client timeout.
 
