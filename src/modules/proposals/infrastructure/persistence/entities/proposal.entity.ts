@@ -10,6 +10,7 @@ import {
 } from 'typeorm';
 
 @Entity({ name: 'proposals' })
+@Index('proposals_accepted_revision_idx', ['acceptedRevisionId'])
 @Unique('proposals_id_project_key', ['id', 'projectId'])
 @Index('proposals_project_id_idx', ['projectId', 'id'])
 @Check('proposals_status_check', `"status" IN ('draft', 'accepted', 'rejected')`)

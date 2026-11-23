@@ -8,6 +8,7 @@ import {
 } from 'typeorm';
 
 @Entity({ name: 'proposal_validations' })
+@Index('proposal_validations_job_idx', ['compileJobId'])
 @Index('proposal_validations_candidate_idx', ['proposalId', 'candidateVersion', 'id'])
 @ForeignKey(
   'ProposalCandidate',

@@ -63,7 +63,7 @@ OAuth access token — 10 хвилин; грант діє до 30 днів ві�
 | Перевірка        | `validate_proposal`, `get_proposal_validation`                         | changes:propose/read; для компіляції також documents:read і compile:run/read відповідно                               |
 | Компіляція       | `compile_project`, `get_compile_result`                                | documents:read і compile:run/read; для читання preview також changes:read                                             |
 
-Після `list_files` використовуйте його `revisionId` для наступних читань. `read_file` і `get_context` повертають текст частинами (UTF-16, `nextOffset`). `search_project` шукає літеральний рядок у файлах або контексті конкретної ревізії; `nextCursor` продовжує пошук. Пошук по матеріалах та outline додаються разом із P6/P8.
+Після `list_files` використовуйте його `revisionId` для наступних читань. `read_file` і `get_context` повертають текст частинами (UTF-16, `nextOffset`). `search_project` шукає літеральний рядок у файлах або контексті конкретної ревізії; `nextCursor` продовжує пошук. Пошук по матеріалах доступний через `search_materials`; outline додається на P8. Матеріали й анотації описані у [20-context-and-annotations.md](20-context-and-annotations.md), зокрема новий scope `annotations:read`.
 
 Наскрізний сценарій:
 

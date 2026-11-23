@@ -72,7 +72,7 @@ Restore приймає targetRevisionId та expectedCurrentRevisionId. Він �
 
 ## 5. Анотації та перейменування
 
-Для anchor зберігаються fileId, revisionId, UTF-16 range для редактора, точний текст та сусідній контекст. Перейменування зберігає fileId. Після змін спочатку переносимо range за diff; потім шукаємо quote+context. Неоднозначний збіг → outdated/orphaned, а не довільне прикріплення до першого збігу.
+Для anchor зберігаються fileId, revisionId, UTF-16 range для редактора, точний текст та сусідній контекст. Перейменування зберігає fileId. Незмінений hash зберігає точний range; після змін шукаємо quote+context і переносимо лише однозначну прив’язку. Неоднозначний збіг → outdated/orphaned, а не довільне прикріплення до першого збігу.
 
 Видалення файла не видаляє коментар автоматично; він залишається у списку з історичним фрагментом. Restore також перевіряє anchors. ШІ створює й змінює анотації через proposal; користувач може додавати та resolve вручну з перевіркою annotationVersion.
 
@@ -109,3 +109,5 @@ Worker експортує accepted snapshot у резервну Git-історі
 Completion/format/definition/diagnostics працюють через LSP proxy. Formatting повертає edits; застосування користувачем проходить звичайне збереження з baseRevision. Frontend не отримує URL чи port внутрішнього Tinymist.
 
 Для початкового outline використовуємо syntax/LSP symbols і позиції у вихідному коді з revisionId/documentVersion. Computed headings можуть бути відсутні; окремий compiler-query pipeline додається за конкретної потреби. При помилковому документі outline може бути partial. Авторитетний PDF проходить CompileJob.
+
+P8 реалізовано: [editor REST/WS, version fencing та draft preview](22-editor-and-github-backup.md). Кожна зміна буфера змінює покоління workspace; старі diagnostics/results відкидаються, а Tinymist перезапускається на фіксованих буферах після debounce. Preview компілює захоплений draft snapshot через спільну чергу; isCurrentDraft порівнює версії файлів, а accepted revision не змінюється. GitHub backup читає тільки прийняті ревізії, послідовно публікує portable snapshots через атомарний remote-head CAS і зупиняє серію при conflict. Реальне підключення GitHub відкладено за запитом користувача.

@@ -66,6 +66,19 @@ export class LocalGitRepository extends GitRepository {
       }
       add(path, sha);
     }
+    for (const material of input.materials ?? []) {
+      add(
+        `.typstoria/materials/${material.materialId}`,
+        this.sha(
+          await this.run(
+            repo,
+            ['hash-object', '-w', '--no-filters', '--stdin'],
+            material.bytes,
+            signal,
+          ),
+        ),
+      );
+    }
     const manifest = Buffer.from(serializeSnapshotManifest(input), 'utf8');
     add(
       '.typstoria/manifest.json',

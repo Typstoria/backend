@@ -1,3 +1,5 @@
+import { readMaterials } from '../../context/material-draft';
+import { MaterialVersion } from '../../context/material-version.entity';
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { DataSource, IsNull, LessThan, MoreThan, QueryRunner } from 'typeorm';
@@ -184,7 +186,25 @@ export class GitHistoryWriter {
         ...file,
         bytes: await this.storage.read(project.ownerId, byId.get(file.blobId!)!),
       });
+    const materials: NonNullable<GitRevisionInput['materials']> = [];
+    for (const material of await readMaterials(runner.manager, project.id, snapshot.id)) {
+      const version = await runner.manager.findOneByOrFail(MaterialVersion, {
+        id: material.versionId,
+        projectId: project.id,
+      });
+      const blob = await runner.manager
+        .getRepository(Blob)
+        .createQueryBuilder('blob')
+        .addSelect('blob.storageKey')
+        .where('blob.id=:id AND blob.ownerId=:owner', {
+          id: version.blobId,
+          owner: project.ownerId,
+        })
+        .getOneOrFail();
+      materials.push({ ...material, bytes: await this.storage.read(project.ownerId, blob) });
+    }
     return {
+      materials,
       ownerId: project.ownerId,
       projectId: project.id,
       revision,

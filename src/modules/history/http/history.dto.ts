@@ -1,3 +1,4 @@
+import { MaterialMetadataDto } from '../../context/material-metadata.dto';
 import { Transform } from 'class-transformer';
 import { IsInt, IsString, Length, Matches, Max, Min, ValidateIf } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
@@ -79,7 +80,16 @@ export class EntrypointDiffDto {
   @ApiProperty(entityIdSchema) afterFileId!: number;
 }
 
+export class MaterialDiffDto {
+  materialId!: number;
+  @ApiProperty({ enum: ['added', 'deleted', 'replaced', 'renamed'] }) change!:
+    'added' | 'deleted' | 'replaced' | 'renamed';
+  @ApiProperty({ type: MaterialMetadataDto, nullable: true }) before!: MaterialMetadataDto | null;
+  @ApiProperty({ type: MaterialMetadataDto, nullable: true }) after!: MaterialMetadataDto | null;
+}
+
 export class RevisionDiffDto {
+  materials!: MaterialDiffDto[];
   @ApiProperty(entityIdSchema) fromRevisionId!: number;
   @ApiProperty(entityIdSchema) toRevisionId!: number;
   @ApiProperty({ enum: ['pending', 'ready', 'failed'] }) fromHistorySyncStatus!: HistorySyncStatus;

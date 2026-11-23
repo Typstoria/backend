@@ -12,7 +12,7 @@ export function oauthRateLimit(): RequestHandler {
       total = 0;
       reset = now + 60_000;
     }
-    const ip = req.socket.remoteAddress ?? 'unknown';
+    const ip = req.ip ?? req.socket.remoteAddress ?? 'unknown';
     const group = req.path === '/reg' ? 'registration' : 'oauth';
     const key = group + ':' + ip;
     const count = (requests.get(key) ?? 0) + 1;

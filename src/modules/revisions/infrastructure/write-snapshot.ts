@@ -1,3 +1,5 @@
+import { checkOwnerQuota, publishBlobs } from '../../files/infrastructure/owner-quota';
+import { SnapshotMaterial } from '../../context/snapshot-material.entity';
 import { In, type EntityManager } from 'typeorm';
 import type { BlobStorage, StoredBlob } from '../../files/infrastructure/blob-storage';
 import { Blob } from '../../files/infrastructure/persistence/entities/blob.entity';
@@ -8,7 +10,19 @@ import { ProjectSnapshot } from './persistence/entities/project-snapshot.entity'
 import { SnapshotFile } from './persistence/entities/snapshot-file.entity';
 
 /** Publish immutable bytes before taking database locks. Unreferenced bytes can be collected later. */
-export async function stageSnapshot(storage: BlobStorage, ownerId: number, draft: TextSnapshot) {
+export async function stageSnapshot(
+  storage: BlobStorage,
+  ownerId: number,
+  draft: TextSnapshot,
+  manager: EntityManager,
+) {
+  await checkOwnerQuota(
+    manager,
+    ownerId,
+    draft.files.filter((f) => f.content !== undefined),
+    Buffer.byteLength(draft.contextText),
+    1,
+  );
   const staged = new Map<string, StoredBlob>();
   for (const file of draft.files)
     if (file.content !== undefined && !staged.has(file.sha256))
@@ -25,22 +39,14 @@ export async function writeSnapshot(
   staged: ReadonlyMap<string, StoredBlob>,
 ) {
   const blobIds = new Map<string, number>();
+  await publishBlobs(
+    manager,
+    ownerId,
+    [...staged.values()].map((blob) => ({ ...blob, mediaType: 'text/plain; charset=utf-8' })),
+    Buffer.byteLength(draft.contextText),
+    1,
+  );
   if (staged.size) {
-    await manager
-      .createQueryBuilder()
-      .insert()
-      .into(Blob)
-      .values(
-        [...staged.values()]
-          .sort((a, b) => a.sha256.localeCompare(b.sha256))
-          .map((blob) => ({
-            ...blob,
-            ownerId,
-            mediaType: 'text/plain; charset=utf-8',
-          })),
-      )
-      .orIgnore()
-      .execute();
     const blobs = await manager.findBy(Blob, { ownerId, sha256: In([...staged.keys()]) });
     for (const blob of blobs) blobIds.set(blob.sha256, blob.id);
   }
@@ -76,5 +82,16 @@ export async function writeSnapshot(
       mediaType: file.mediaType,
     })),
   );
+  if (draft.materials?.length)
+    await manager.insert(
+      SnapshotMaterial,
+      draft.materials.map(({ materialId, versionId, name }) => ({
+        snapshotId: snapshot.id,
+        projectId,
+        materialId,
+        versionId,
+        name,
+      })),
+    );
   return { snapshot, createdFiles };
 }

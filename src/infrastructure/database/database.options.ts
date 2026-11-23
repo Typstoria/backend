@@ -1,3 +1,9 @@
+import { GithubConnection, BackupTarget, BackupRun } from '../../modules/backup/backup.entities';
+import { TemplateVersion } from '../../modules/templates/template-version.entity';
+import { TemplateShare } from '../../modules/templates/template-share.entity';
+import { MaterialVersion } from '../../modules/context/material-version.entity';
+import { SnapshotMaterial } from '../../modules/context/snapshot-material.entity';
+import { Annotation } from '../../modules/annotations/annotation.entity';
 import { OAuthRecord } from '../../modules/access/oauth-record.entity';
 import { AccessGrant } from '../../modules/access/access-grant.entity';
 import { Proposal } from '../../modules/proposals/infrastructure/persistence/entities/proposal.entity';
@@ -28,6 +34,14 @@ export function createDatabaseOptions(
     type: 'postgres',
     url: environment.DATABASE_URL,
     entities: [
+      GithubConnection,
+      BackupTarget,
+      BackupRun,
+      TemplateVersion,
+      TemplateShare,
+      MaterialVersion,
+      SnapshotMaterial,
+      Annotation,
       AccessGrant,
       OAuthRecord,
       User,
@@ -61,6 +75,7 @@ export function createDatabaseOptions(
     extra: {
       max: environment.DATABASE_POOL_SIZE,
       query_timeout: environment.DATABASE_QUERY_TIMEOUT_MS,
+      statement_timeout: Math.max(50, Math.floor(environment.DATABASE_QUERY_TIMEOUT_MS * 0.9)),
       application_name: 'typstoria',
     },
   };

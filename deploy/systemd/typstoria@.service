@@ -1,0 +1,19 @@
+[Unit]
+Description=Typstoria %i
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/srv/typstoria/backend
+EnvironmentFile=/srv/typstoria/secrets.env
+ExecStart=/srv/typstoria/backend/deploy/run-service.sh %i
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=180
+KillMode=control-group
+UMask=0077
+LimitNOFILE=8192
+
+[Install]
+WantedBy=default.target

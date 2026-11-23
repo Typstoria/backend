@@ -68,7 +68,7 @@ References доступні для повторного використання
 
 `POST /api/projects/:id/compilations` із `{ "revisionId": 1 }` без `Idempotency-Key` повертає 202 і job ID. `GET /compilations/:jobId` показує статус, diagnostics, `isCurrent` та `artifactAvailable`; `/compilations/:jobId/pdf` приватно віддає результат успішної задачі. Source не змінюється; старий PDF залишається прив'язаним до своєї ревізії.
 
-Потрібен окремий `npm run worker:compile:dev` (після build — `npm run worker:compile`). Задачі зберігаються в PostgreSQL і чекають worker при його недоступності. Локальний runner використовує Typst 0.14.2, Bubblewrap і systemd user cgroups; Docker залишається лише для БД. Задай `TYPST_BINARY_PATH` у `.env`. Зовнішні пакети `@preview/...` зараз недоступні; fonts із проєкту та embedded fonts підтримуються. Контракт, обмеження й перевірки — у [15-compilation.md](docs/backend/15-compilation.md).
+Потрібен окремий `npm run worker:compile:dev` (після build — `npm run worker:compile`). Задачі зберігаються в PostgreSQL і чекають worker при його недоступності. Локальний runner використовує Typst 0.14.2, Bubblewrap і systemd user cgroups; Docker залишається лише для БД. Задай `TYPST_BINARY_PATH` у `.env`. Пакети й серверні fonts підтримуються через sealed `TYPST_CATALOG_PATH`; за замовчуванням зовнішніх пакетів немає. Embedded/project fonts працюють. Контракт, обмеження й перевірки — у [15-compilation.md](docs/backend/15-compilation.md).
 
 ## Історія та відновлення
 
@@ -134,7 +134,7 @@ API і CLI використовують спільні database options. `null`/
 
 Змінні оточення перевіряються до старту: порт, PostgreSQL URL, явні boolean, точні CORS origins, pool/timeouts. Production потребує власних credentials; локальні приклади для нього не підходять. Зміна `POSTGRES_*` після першого створення volume не змінює вже наявного користувача/пароля в PostgreSQL — використовуй SQL-міграцію налаштувань або нову локальну БД, зберігши потрібні дані.
 
-Redis, S3, Typst і Tinymist не є залежностями старту API. Для compile worker потрібні PostgreSQL і sandboxed Typst на host; Redis не використовується. Для source blobs уже працює приватний локальний storage. Решта adapters і workers додаються у відповідних інкрементах. Локальна вимога зберігається: за потреби вони запускаються на host, а не додаються до Compose.
+Redis, S3, Typst і Tinymist не є залежностями старту API. Для compile worker потрібні PostgreSQL і sandboxed Typst на host; Redis не використовується. Для source blobs уже працює приватний локальний storage. Extraction та backup також мають окремі workers; Tinymist editor processes запускає API на вимогу. Локальна вимога зберігається: за потреби вони запускаються на host, а не додаються до Compose.
 
 ## Структура
 
@@ -195,3 +195,15 @@ compose.yaml                 # лише PostgreSQL
 Вихідні документи використано як предметні матеріали. Їхні згадки про «мінімум», «перспективу» й можливі реалізації не замінюють подальших відповідей користувача. Після уточнення обидва етапи включено до обов'язкової поставки. Код SmartTeX не переносився.
 
 Оновлення схеми й контрактів: [17-simplification.md](docs/backend/17-simplification.md).
+
+Контекстні матеріали та анотації (P6): [контракт і короткий Swagger-сценарій](docs/backend/20-context-and-annotations.md). Для extraction запустіть окремо `npm run worker:extract:dev` (production: `npm run worker:extract`). Linux prerequisites: `bwrap`, `prlimit`, `pdftotext`; оригінали матеріалів зберігаються в приватному blob storage.
+
+Шаблони, поширення та ZIP (P7): [контракт і короткий Swagger-сценарій](docs/backend/21-templates-and-transfer.md). Системні шаблони доступні через `/api/templates/system`; import/copy створюють новий проєкт із ревізією №1.
+
+Редактор і GitHub backup (P8 backend): [контракт, конфігурація й основні Swagger-сценарії](docs/backend/22-editor-and-github-backup.md). Для editor задайте `TINYMIST_BINARY_PATH`; потрібні systemd user cgroups, Bubblewrap і prlimit. Preview використовує compile worker. Для backup — `npm run worker:backup:dev` (production: `npm run worker:backup`); без GitHub settings він не робить зовнішніх запитів. Реальний App поки не підключено за запитом користувача.
+
+Для повного integration прогону використовуйте окрему PostgreSQL БД із міграціями, не робочу БД: `DATABASE_URL=... TEST_TINYMIST_BINARY_PATH=/absolute/path/to/tinymist TEST_TYPST_BINARY_PATH=/absolute/path/to/typst npm run test:integration`. GitHub tests підміняють HTTP transport і не звертаються до реальних репозиторіїв. Sandbox compiler suite запускається окремо через `npm run test:compiler`.
+
+P9: [експлуатація, готовність та незакриті пункти](docs/backend/23-release-and-operations.md). Після build доступні `npm run maintenance` (dry run), `npm run maintenance -- --apply`, `npm run backup:system -- <new-directory> [--docker]`, `npm run release:check [-- --host-tools]`. Maintenance і system backup потребують зупинених API/workers; новий runtime заблокований на час операції. Deployment templates — у `deploy/`. Restore/load drill використовує власні тимчасові БД; робочу БД не перезаписує.
+
+Завершальні backend доробки: [квоти власника, каталог Typst, SSE та UTF-16 diagnostics](docs/backend/24-quotas-catalog-and-events.md). `GET /api/storage/usage`, `GET /api/compiler/catalog`, `GET /api/projects/:projectId/events`; для адміністратора — `npm run catalog:seal -- <directory>`. Довший локальний drill: `npm run release:check -- --soak-seconds=60`.

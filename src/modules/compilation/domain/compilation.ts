@@ -5,6 +5,7 @@ export type CompileErrorCode =
   | 'DEPENDENCY_UNAVAILABLE'
   | 'RUNNER_UNAVAILABLE'
   | 'STORAGE_UNAVAILABLE'
+  | 'STORAGE_QUOTA_EXCEEDED'
   | 'OUTPUT_LIMIT'
   | 'RESOURCE_LIMIT'
   | 'INTERNAL_ERROR'
@@ -16,7 +17,10 @@ export interface CompileDiagnostic {
   path: string | null;
   severity: 'error' | 'warning';
   message: string;
-  range: null;
+  range: {
+    start: { line: number; character: number };
+    end: { line: number; character: number };
+  } | null;
 }
 
 export interface CompileInputFile {

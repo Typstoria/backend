@@ -1,3 +1,4 @@
+import { checkRevisionQuota } from '../../files/infrastructure/owner-quota';
 import { requireWeb, requireScope } from '../../../common/actor/access-policy';
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource, IsNull } from 'typeorm';
@@ -98,6 +99,7 @@ export class HistoryService {
         projectId,
       });
       // Reuse immutable content; restore keeps file IDs and creates a new accepted revision, never a reset.
+      await checkRevisionQuota(manager, actor.userId);
       const accepted = await manager.save(
         ProjectRevision,
         manager.create(ProjectRevision, {

@@ -2,6 +2,7 @@ import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { UserActor } from './actor';
 
 export const mcpScopes = [
+  'annotations:read',
   'projects:read',
   'documents:read',
   'context:read',

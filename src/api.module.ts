@@ -1,3 +1,8 @@
+import { BackupModule } from './modules/backup/backup.module';
+import { EditorModule } from './modules/editor/editor.module';
+import { TemplatesModule } from './modules/templates/templates.module';
+import { TransferModule } from './modules/transfer/transfer.module';
+import { ContextModule } from './modules/context/context.module';
 import { McpModule } from './modules/mcp/mcp.module';
 import { AccessModule } from './modules/access/access.module';
 import { ProposalsModule } from './modules/proposals/proposals.module';
@@ -11,6 +16,11 @@ import { CompilationModule } from './modules/compilation/compilation.module';
 /** The same HTTP graph is scanned by the offline exporter without runtime configuration. */
 @Module({
   imports: [
+    BackupModule,
+    EditorModule,
+    TemplatesModule,
+    TransferModule,
+    ContextModule,
     AccessModule,
     McpModule,
     HealthModule,

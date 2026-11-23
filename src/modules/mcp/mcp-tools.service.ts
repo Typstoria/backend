@@ -1,3 +1,7 @@
+import { catalogMetadata } from '../compilation/infrastructure/typst-catalog';
+import { EditorService } from '../editor/editor.service';
+import { ContextService } from '../context/context.service';
+import { AnnotationsService } from '../annotations/annotations.service';
 import { HttpException, Injectable, NotFoundException } from '@nestjs/common';
 import {
   McpServer,
@@ -43,6 +47,9 @@ export class McpToolsService {
     private readonly compilations: CompilationsService,
     private readonly uploads: ProjectUploadsService,
     private readonly config: AppConfigService,
+    private readonly editor: EditorService,
+    private readonly context: ContextService,
+    private readonly annotations: AnnotationsService,
   ) {}
 
   server(actor: UserActor, requestId: string): McpServer {
@@ -110,6 +117,13 @@ export class McpToolsService {
       );
     };
 
+    tool(
+      'get_compiler_catalog',
+      'List sealed offline Typst packages and font metadata; never returns host paths or bytes.',
+      {},
+      ['compile:read'],
+      () => catalogMetadata(this.config.typstCatalogPath),
+    );
     tool(
       'list_projects',
       'List accessible active projects. Use nextCursor to continue.',
@@ -366,6 +380,117 @@ export class McpToolsService {
         );
       },
       false,
+    );
+    tool(
+      'list_materials',
+      'List context material IDs/versions at an accepted revision; they are not Typst resources.',
+      revision,
+      ['context:read'],
+      ({ projectId, revisionId }) => this.context.list(actor, projectId, revisionId),
+    );
+    tool(
+      'read_material',
+      'Read extracted material chunks with page/sheet/row/line provenance.',
+      {
+        ...revision,
+        materialId: id,
+        offset: z.number().int().min(0).max(2000).default(0),
+        limit: z.number().int().min(1).max(10).default(5),
+      },
+      ['context:read'],
+      ({ projectId, revisionId, materialId, offset, limit }) =>
+        this.context.read(actor, projectId, materialId, revisionId, offset, limit),
+    );
+    tool(
+      'read_proposal_material',
+      'Read material extraction in an immutable proposal candidate for review.',
+      {
+        ...proposal,
+        materialId: id,
+        version: version.optional(),
+        offset: z.number().int().min(0).max(2000).default(0),
+        limit: z.number().int().min(1).max(10).default(5),
+      },
+      ['changes:read', 'context:read'],
+      ({ projectId, proposalId, materialId, version, offset, limit }) =>
+        this.context.readCandidate(
+          actor,
+          projectId,
+          proposalId,
+          materialId,
+          version,
+          offset,
+          limit,
+        ),
+    );
+    tool(
+      'search_materials',
+      'Literal search in extracted context material chunks. Pin revisionId; continue with materialId/offset from nextCursor.',
+      {
+        ...revision,
+        query: z.string().min(1).max(200),
+        limit: z.number().int().min(1).max(50).default(20),
+        materialId: id.optional(),
+        offset: z.number().int().min(0).max(2000).default(0),
+      },
+      ['context:read'],
+      ({ projectId, ...input }) => this.context.search(actor, projectId, input),
+    );
+    tool(
+      'get_material_version',
+      'Poll extraction of an uploaded context material version.',
+      { ...project, versionId: id },
+      ['context:read'],
+      ({ projectId, versionId }) => this.context.status(actor, projectId, versionId),
+    );
+    tool(
+      'stage_material',
+      'Upload a context material (at most 512 KiB), queue extraction and use versionId in attachMaterial/replaceMaterial proposal. Does not change the accepted document.',
+      {
+        ...project,
+        filename: z.string().min(1).max(255),
+        base64: z
+          .string()
+          .min(4)
+          .max(Math.ceil((512 * 1024) / 3) * 4)
+          .regex(/^(?:[\w+/]{4})*(?:[\w+/]{2}==|[\w+/]{3}=)?$/)
+          .refine(
+            (value) =>
+              Buffer.from(value, 'base64').toString('base64') === value &&
+              Buffer.byteLength(value, 'base64') <= 512 * 1024,
+          ),
+      },
+      ['context:read', 'uploads:stage'],
+      ({ projectId, filename, base64 }) => {
+        const buffer = Buffer.from(base64, 'base64');
+        return this.context.upload(
+          actor,
+          projectId,
+          {
+            originalname: filename,
+            mimetype: 'application/octet-stream',
+            buffer,
+            size: buffer.length,
+          },
+          requestId,
+        );
+      },
+      false,
+    );
+    tool(
+      'list_annotations',
+      'List annotations and derived positions in an accepted revision. Changes must use createAnnotation/resolveAnnotation proposal operations.',
+      { ...revision, ...page },
+      ['annotations:read', 'documents:read'],
+      ({ projectId, revisionId, limit, cursor }) =>
+        this.annotations.list(actor, projectId, limit, cursor, revisionId),
+    );
+    tool(
+      'get_outline',
+      'Read a syntax outline at an accepted revision; symbols may be partial for invalid source.',
+      revision,
+      ['documents:read'],
+      ({ projectId, revisionId }) => this.editor.outline(actor, projectId, revisionId),
     );
     tool(
       'compile_project',

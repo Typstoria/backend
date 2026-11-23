@@ -41,7 +41,16 @@
     "test:compiler": "node --experimental-vm-modules node_modules/jest/bin/jest.js --config test/jest-compiler.config.cjs --runInBand",
     "worker:history": "node dist/cli/history-worker.js",
     "worker:history:dev": "ts-node src/cli/history-worker.ts",
-    "history:rebuild": "ts-node src/cli/rebuild-history.ts"
+    "history:rebuild": "ts-node src/cli/rebuild-history.ts",
+    "worker:extract": "node dist/cli/extract-worker.js",
+    "worker:extract:dev": "ts-node src/cli/extract-worker.ts",
+    "worker:backup": "node dist/cli/backup-worker.js",
+    "worker:backup:dev": "ts-node src/cli/backup-worker.ts",
+    "maintenance": "node dist/cli/maintenance.js",
+    "maintenance:dev": "ts-node src/cli/maintenance.ts",
+    "release:check": "node scripts/release-check.cjs",
+    "backup:system": "node dist/cli/system-backup.js",
+    "catalog:seal": "node dist/cli/seal-catalog.js"
   },
   "dependencies": {
     "@modelcontextprotocol/node": "2.1.2",
@@ -56,6 +65,7 @@
     "argon2": "0.45.1",
     "class-transformer": "0.5.1",
     "class-validator": "0.15.1",
+    "csv-parse": "7.0.3",
     "diff": "9.0.0",
     "dotenv": "18.0.8",
     "google-auth-library": "11.3.1",
@@ -64,7 +74,11 @@
     "pg": "8.23.1",
     "reflect-metadata": "0.2.2",
     "rxjs": "7.8.2",
+    "saxes": "6.0.0",
     "typeorm": "1.1.2",
+    "ws": "8.23.0",
+    "yauzl": "3.4.0",
+    "yazl": "3.3.1",
     "zod": "4.6.7"
   },
   "devDependencies": {
@@ -78,6 +92,9 @@
     "@types/oidc-provider": "9.13.1",
     "@types/pg": "8.23.1",
     "@types/supertest": "7.2.1",
+    "@types/ws": "8.18.2",
+    "@types/yauzl": "3.4.0",
+    "@types/yazl": "3.3.1",
     "eslint": "10.13.0",
     "globals": "17.13.0",
     "jest": "30.5.2",

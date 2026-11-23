@@ -42,7 +42,7 @@ P0 не є прототипом усієї системи: кожен spike пе
 
 Поточний прогрес P4: реалізовано [пропозиції та review](18-proposals.md): незмінні версії candidates, приватне читання/diff/download, validation через спільний compile worker, web-only accept/reject, exact version/hash/validation, idempotent acceptance, stale conflict та explicit rebase. Context-only/no-op не потребують компіляції; лише фактичний Typst error можна прийняти з явним acknowledgement. Інтеграція екрана review у frontend залишається окремою роботою.
 
-P5: реалізовано [PAT, OAuth та MCP](19-mcp-access.md). Наступний етап — P6, контекстні матеріали та анотації.
+P5: реалізовано [PAT, OAuth та MCP](19-mcp-access.md). P6: реалізовано [контекстні матеріали та анотації](20-context-and-annotations.md): versioned attach/replace/remove, extraction TXT/MD/CSV/PDF/XLSX, chunks/provenance/search, anchors/status/reanchor, інтеграцію snapshots/diff/restore/Git і MCP proposal review. P7: реалізовано [шаблони, поширення та ZIP transfer](21-templates-and-transfer.md): системні fixtures, immutable TemplateVersion, expiring/revocable shares, незалежні tenant copies, document/project profiles, validated atomic ZIP import та bounded export. P8 backend реалізовано: [Tinymist editor і GitHub backup](22-editor-and-github-backup.md), включно з REST/WS, outline, draft preview, OAuth/installation proof, чергою snapshots і remote conflict protection. Tinymist перевіряється реальним процесом; GitHub — контрольованим HTTP transport. Реальне підключення App відкладено за запитом користувача; frontend editor/OAuth callback і production acceptance ще потрібні. P9 розпочато: [offline maintenance/GC, system backup, restore/load drill і deployment templates](23-release-and-operations.md) реалізовані. Restore і короткий load smoke пройдені локально (CRUD p95 308 мс при 10 users/2 compiles); production host, довший soak, реальний GitHub та незалежні MCP clients ще не закриті. Повну поставку не позначено завершеною.
 
 Наскрізний сценарій після P5: реєстрація → підтвердження email → порожній проєкт → редагування → PDF → підключення MCP → пропозиція ШІ → diff/помилки або PDF → прийняття/відхилення → нова Git-версія. Це перша цілісна демонстрація, але ще не завершення всього погодженого проєкту.
 
@@ -115,3 +115,5 @@ P5: реалізовано [PAT, OAuth та MCP](19-mcp-access.md). Наступ
 10. Надати протокол успішного restore drill серверної резервної копії.
 
 Без критеріїв P9 та всієї матриці повна поставка не позначається завершеною, навіть якщо рання демонстрація працює.
+
+Завершальні автономні P9 доробки реалізовано: [квоти всього акаунта, sealed packages/fonts, SSE replay/revocation, UTF-16 CLI positions і cascade indexes](24-quotas-catalog-and-events.md). Для завершення повної поставки потрібні реальний production host/TLS/off-host backup, незалежні MCP clients та відкладене GitHub підключення.

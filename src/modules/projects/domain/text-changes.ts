@@ -1,3 +1,5 @@
+import type { MaterialChange, DraftMaterial } from '../../context/material-draft';
+import type { AnnotationChange } from '../../annotations/annotation-policy';
 import { createHash } from 'node:crypto';
 import { PayloadTooLargeException, UnprocessableEntityException } from '@nestjs/common';
 import { resourceExtensionMatches } from '../../files/domain/resource-file';
@@ -8,6 +10,8 @@ export const MAX_SNAPSHOT_FILES = 500;
 export const MAX_CHANGE_OPERATIONS = 200;
 
 export type TextChange =
+  | MaterialChange
+  | AnnotationChange
   | { type: 'createFile'; path: string; content: string }
   | { type: 'updateText'; fileId: number; content: string }
   | { type: 'renameFile'; fileId: number; path: string }
@@ -38,6 +42,7 @@ export interface DraftFile {
 }
 
 export interface TextSnapshot {
+  materials?: DraftMaterial[];
   mainFileId: number;
   contextText: string;
   files: DraftFile[];
@@ -210,5 +215,10 @@ export function applyTextChanges(
       code: 'SNAPSHOT_TOO_LARGE',
       message: 'A snapshot is limited to 500 files and 64 MiB including context',
     });
-  return { mainFileId: mainFile.fileId, contextText, files: [...files.values()] };
+  return {
+    mainFileId: mainFile.fileId,
+    contextText,
+    files: [...files.values()],
+    ...(base.materials ? { materials: base.materials } : {}),
+  };
 }

@@ -12,9 +12,10 @@ import {
   type CompileResult,
 } from '../domain/compilation';
 import { typstDiagnostics } from './typst-diagnostics';
+import { materializeCatalog } from './typst-catalog';
 
 const POLICY =
-  'typstoria-linux-bwrap-systemd-v1;512MiB;1CPU;32tasks;30s;25MiBpdf;256KiBlogs;embedded-fonts;empty-packages;epoch0;short-diagnostics';
+  'typstoria-linux-bwrap-systemd-v2;512MiB;1CPU;32tasks;30s;25MiBpdf;256KiBlogs;sealed-catalog;epoch0;short-diagnostics';
 
 /** Linux host adapter. Missing namespace/cgroup isolation fails closed; there is no bare CLI fallback. */
 @Injectable()
@@ -37,6 +38,12 @@ export class SandboxTypstRunner extends TypstRunner {
       await mkdir(root, { recursive: true, mode: 0o700 });
       await this.cleanupAbandoned(root);
       directory = await mkdtemp(join(root, 'attempt-'));
+      const catalog = join(directory, 'catalog');
+      const catalogHash = await materializeCatalog(this.config.typstCatalogPath, catalog);
+      compilerFingerprint = createHash('sha256')
+        .update(compilerFingerprint)
+        .update(catalogHash)
+        .digest('hex');
       const source = join(directory, 'input');
       const output = join(directory, 'output');
       await mkdir(source, { mode: 0o700 });
@@ -127,8 +134,12 @@ export class SandboxTypstRunner extends TypstRunner {
         '--bind',
         output,
         '/output',
-        '--dir',
+        '--ro-bind',
+        join(catalog, 'packages'),
         '/packages',
+        '--ro-bind',
+        join(catalog, 'fonts'),
+        '/fonts',
         '--proc',
         '/proc',
         '--dev',
@@ -148,6 +159,8 @@ export class SandboxTypstRunner extends TypstRunner {
         '/input',
         '--package-path',
         '/packages',
+        '--font-path',
+        '/fonts',
         '--package-cache-path',
         '/packages',
         '--creation-timestamp',

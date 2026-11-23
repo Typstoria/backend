@@ -19,6 +19,39 @@ export class AppConfigService {
   get typstBinaryPath(): string {
     return this.environment.TYPST_BINARY_PATH;
   }
+  get typstCatalogPath(): string | undefined {
+    return this.environment.TYPST_CATALOG_PATH
+      ? String(this.environment.TYPST_CATALOG_PATH)
+      : undefined;
+  }
+  get github() {
+    const e = this.environment;
+    if (
+      !e.GITHUB_APP_ID ||
+      !e.GITHUB_APP_SLUG ||
+      !e.GITHUB_CLIENT_ID ||
+      !e.GITHUB_CLIENT_SECRET ||
+      !e.GITHUB_APP_PRIVATE_KEY_PATH ||
+      !e.GITHUB_TOKEN_ENCRYPTION_KEY ||
+      !e.GITHUB_WEBHOOK_SECRET
+    )
+      return undefined;
+    return {
+      appId: String(e.GITHUB_APP_ID),
+      slug: String(e.GITHUB_APP_SLUG),
+      clientId: String(e.GITHUB_CLIENT_ID),
+      clientSecret: String(e.GITHUB_CLIENT_SECRET),
+      privateKeyPath: String(e.GITHUB_APP_PRIVATE_KEY_PATH),
+      encryptionKey: String(e.GITHUB_TOKEN_ENCRYPTION_KEY),
+      webhookSecret: String(e.GITHUB_WEBHOOK_SECRET),
+    };
+  }
+  get tinymistBinaryPath(): string {
+    return this.environment.TINYMIST_BINARY_PATH;
+  }
+  get editorWorkPath(): string {
+    return this.environment.EDITOR_WORK_PATH;
+  }
   get compileWorkPath(): string {
     return this.environment.COMPILE_WORK_PATH;
   }
@@ -27,6 +60,9 @@ export class AppConfigService {
   }
   get host(): string {
     return this.api.HOST;
+  }
+  get trustProxy(): false | 'loopback' {
+    return this.api.TRUST_PROXY === 'loopback' ? 'loopback' : false;
   }
   get port(): number {
     return this.api.PORT;

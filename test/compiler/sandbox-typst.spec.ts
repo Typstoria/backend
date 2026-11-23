@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { AppConfigService } from '../../src/config/app-config.service';
 import { SandboxTypstRunner } from '../../src/modules/compilation/infrastructure/sandbox-typst-runner';
 import { pngResource } from '../fixtures/resources';
+import { sealCatalog } from '../../src/modules/compilation/infrastructure/typst-catalog';
 
 describe('real Linux Typst sandbox', () => {
   let root: string;
@@ -55,11 +56,73 @@ describe('real Linux Typst sandbox', () => {
     expect(result).toMatchObject({ status: 'failed', errorCode: 'TYPST_ERROR' });
     expect(result.diagnostics).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ fileId: 2, path: 'broken.typ', severity: 'error', range: null }),
+        expect.objectContaining({
+          fileId: 2,
+          path: 'broken.typ',
+          severity: 'error',
+          range: expect.objectContaining({ start: expect.any(Object), end: expect.any(Object) }),
+        }),
       ]),
     );
     expect(result.pdf).toBeUndefined();
     expect(await readdir(root)).toEqual([]);
+  });
+
+  it('compiles a sealed offline package/font catalog and fingerprints its actual bytes', async () => {
+    const catalog = await mkdtemp(join(tmpdir(), 'typstoria-catalog-native-'));
+    try {
+      const pkg = join(catalog, 'packages', 'preview', 'catalog-test', '0.1.0');
+      await mkdir(pkg, { recursive: true });
+      await writeFile(
+        join(pkg, 'typst.toml'),
+        '[package]\nname = "catalog-test"\nversion = "0.1.0"\nentrypoint = "lib.typ"\nauthors = ["Tests"]\nlicense = "MIT"\ndescription = "Offline fixture"\n',
+      );
+      await writeFile(join(pkg, 'lib.typ'), '#let greeting = [Offline package works]');
+      await mkdir(join(catalog, 'fonts'));
+      await writeFile(
+        join(catalog, 'fonts', 'DejaVuSans.ttf'),
+        await (
+          await import('node:fs/promises')
+        ).readFile('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'),
+      );
+      await sealCatalog(catalog);
+      const configured = new SandboxTypstRunner({
+        typstBinaryPath: process.env.TYPST_BINARY_PATH ?? '/usr/local/bin/typst',
+        compileWorkPath: root,
+        typstCatalogPath: catalog,
+      } as AppConfigService);
+      const input = {
+        mainFileId: 1,
+        files: [
+          file(
+            'main.typ',
+            '#import "@preview/catalog-test:0.1.0": greeting\n#set text(font: "DejaVu Sans")\n#greeting\nУкраїнський текст',
+          ),
+        ],
+      };
+      const result = await configured.compile(input);
+      expect(result.status).toBe('succeeded');
+      expect(result.diagnostics).toEqual([]);
+      const empty = await runner.compile(input);
+      expect(empty.errorCode).toBe('DEPENDENCY_UNAVAILABLE');
+      expect(empty.compilerFingerprint).not.toBe(result.compilerFingerprint);
+      await writeFile(join(pkg, 'lib.typ'), 'tampered');
+      expect((await configured.compile(input)).errorCode).toBe('RUNNER_UNAVAILABLE');
+    } finally {
+      await rm(catalog, { recursive: true, force: true });
+    }
+  });
+
+  it('reports exact UTF-16 points for Ukrainian text, emoji and a UTF-8 BOM', async () => {
+    const line = '\uFEFFТекст 😀 #unknown';
+    const result = await runner.compile({ mainFileId: 1, files: [file('main.typ', line)] });
+    // The compiler points at the start of the #expression, including its hash.
+    const point = { line: 0, character: line.indexOf('#') };
+    expect(result.diagnostics).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ fileId: 1, range: { start: point, end: point } }),
+      ]),
+    );
   });
 
   it('denies traversal to a host secret and cannot download missing packages', async () => {

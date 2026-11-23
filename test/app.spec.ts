@@ -4,6 +4,8 @@ import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { configureApplication } from '../src/bootstrap/configure-application';
 import { ConfigurationModule } from '../src/config/configuration.module';
+import { AppConfigService } from '../src/config/app-config.service';
+import { validateEnvironment } from '../src/config/environment';
 import { HealthModule } from '../src/modules/health/health.module';
 import { ValidationFixtureController } from './fixtures/validation-fixture.controller';
 
@@ -26,6 +28,36 @@ describe('HTTP foundation', () => {
 
   beforeEach(() => database.query.mockResolvedValue([{ '?column?': 1 }]));
   afterAll(async () => app?.close());
+
+  it('ignores forged forwarded addresses unless the local reverse proxy is explicitly trusted', async () => {
+    const direct = await request(app.getHttpServer())
+      .get('/api/test-fixture/ip')
+      .set('X-Forwarded-For', '203.0.113.5')
+      .expect(200);
+    expect(direct.body.ip).not.toBe('203.0.113.5');
+    const module = await Test.createTestingModule({
+      imports: [ConfigurationModule.forRoot(), HealthModule],
+      controllers: [ValidationFixtureController],
+    })
+      .overrideProvider(AppConfigService)
+      .useValue(
+        new AppConfigService(validateEnvironment({ ...process.env, TRUST_PROXY: 'loopback' })),
+      )
+      .useMocker((token) => (token === DataSource ? database : undefined))
+      .compile();
+    const proxied = module.createNestApplication({ logger: false, bodyParser: false });
+    configureApplication(proxied);
+    await proxied.init();
+    try {
+      const result = await request(proxied.getHttpServer())
+        .get('/api/test-fixture/ip')
+        .set('X-Forwarded-For', '203.0.113.5')
+        .expect(200);
+      expect(result.body.ip).toBe('203.0.113.5');
+    } finally {
+      await proxied.close();
+    }
+  });
 
   it('serves liveness without querying PostgreSQL and returns a request ID', async () => {
     const result = await request(app.getHttpServer()).get('/health/live').expect(200);

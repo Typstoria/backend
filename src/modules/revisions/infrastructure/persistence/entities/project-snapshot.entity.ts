@@ -1,4 +1,5 @@
 import {
+  Index,
   Column,
   CreateDateColumn,
   Entity,
@@ -8,6 +9,7 @@ import {
 } from 'typeorm';
 
 @Entity({ name: 'project_snapshots' })
+@Index('project_snapshots_project_id_idx', ['projectId'])
 @Unique('project_snapshots_id_project_key', ['id', 'projectId'])
 @ForeignKey('Project', ['projectId'], ['id'], {
   name: 'project_snapshots_project_fkey',

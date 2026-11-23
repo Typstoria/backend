@@ -1,3 +1,6 @@
+import { checkRevisionQuota } from '../../files/infrastructure/owner-quota';
+import { changeMaterials } from '../../context/material-draft';
+import { AnnotationsService } from '../../annotations/annotations.service';
 import { requireWeb } from '../../../common/actor/access-policy';
 import { stageSnapshot, writeSnapshot } from '../../revisions/infrastructure/write-snapshot';
 import { GitRevisionMapping } from '../../history/infrastructure/persistence/entities/git-revision-mapping.entity';
@@ -29,6 +32,7 @@ export class ProjectChangesService {
     private readonly storage: BlobStorage,
     private readonly projects: ProjectsService,
     private readonly uploads: ProjectUploadsService,
+    private readonly annotations: AnnotationsService,
   ) {}
 
   async save(
@@ -59,16 +63,14 @@ export class ProjectChangesService {
       id: revision.snapshotId,
       projectId,
     });
-    const files = await readSnapshotFiles(this.database.manager, projectId, base.id, actor.userId);
     const uploadIds = input.operations.flatMap((operation) =>
       'uploadId' in operation ? [operation.uploadId] : [],
     );
-    const resources = await this.uploads.resources(
-      this.database.manager,
-      actor,
-      projectId,
-      uploadIds,
-    );
+    const [files, resources, materials] = await Promise.all([
+      readSnapshotFiles(this.database.manager, projectId, base.id, actor.userId),
+      this.uploads.resources(this.database.manager, actor, projectId, uploadIds),
+      changeMaterials(this.database.manager, projectId, actor.userId, base.id, input.operations),
+    ]);
     const draft = applyTextChanges(
       { mainFileId: base.mainFileId, contextText: base.contextText, files },
       input.operations,
@@ -80,11 +82,21 @@ export class ProjectChangesService {
       ),
     ];
 
+    draft.materials = materials;
+    await this.annotations.check(
+      this.database.manager,
+      actor,
+      projectId,
+      revision.id,
+      input.operations,
+    );
     const unchanged = snapshotManifestHash(draft) === base.manifestHash;
 
     // Structural checks precede I/O. Immutable objects are published before the short DB transaction.
     // Concurrent saves/deletion are checked again after acquiring the project row lock.
-    const staged = unchanged ? new Map() : await stageSnapshot(this.storage, actor.userId, draft);
+    const staged = unchanged
+      ? new Map()
+      : await stageSnapshot(this.storage, actor.userId, draft, this.database.manager);
 
     return this.database.transaction(async (manager) => {
       const current = await this.projects.ownedProject(manager, actor, projectId, true);
@@ -93,6 +105,14 @@ export class ProjectChangesService {
       this.checkBase(current, input.baseRevisionId);
       await this.uploads.resources(manager, actor, projectId, usedUploads);
 
+      await this.annotations.apply(
+        manager,
+        actor,
+        projectId,
+        revision.id,
+        input.operations,
+        requestId,
+      );
       if (unchanged) {
         const mapping = await manager.findOneBy(GitRevisionMapping, {
           revisionId: revision.id,
@@ -119,6 +139,7 @@ export class ProjectChangesService {
         staged,
       );
       const manifestHash = snapshot.manifestHash;
+      await checkRevisionQuota(manager, actor.userId);
       const accepted = await manager.save(
         ProjectRevision,
         manager.create(ProjectRevision, {

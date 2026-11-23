@@ -1,0 +1,250 @@
+import { createHash } from 'node:crypto';
+import {
+  BadRequestException,
+  UnprocessableEntityException,
+  PayloadTooLargeException,
+} from '@nestjs/common';
+import { z } from 'zod';
+import {
+  applyTextChanges,
+  normalizedProjectPath,
+  validateText,
+} from '../projects/domain/text-changes';
+import { validateResourceFile } from '../files/domain/resource-file';
+import { validateMaterialFile } from '../context/material-file';
+import { readZip, writeZip, type ArchiveEntry, MAX_EXPANDED_BYTES } from './zip';
+
+export const MANIFEST_PATH = '.typstoria/transfer.json';
+export interface BundleFile {
+  path: string;
+  contentKind: 'text' | 'binary';
+  mediaType: string;
+  bytes: Buffer;
+}
+export interface BundleMaterial {
+  filename: string;
+  name: string;
+  mediaType: string;
+  bytes: Buffer;
+}
+export interface TransferBundle {
+  entrypoint: string;
+  contextText: string;
+  files: BundleFile[];
+  materials: BundleMaterial[];
+}
+export type TransferProfile = 'document' | 'project';
+const metadata = z.strictObject({
+  path: z.string().min(1).max(1024),
+  contentKind: z.enum(['text', 'binary']),
+  mediaType: z.string().max(100),
+  sha256: z.string().regex(/^[a-f0-9]{64}$/),
+});
+const manifestSchema = z.strictObject({
+  format: z.literal('typstoria'),
+  version: z.literal(1),
+  profile: z.enum(['document', 'project']),
+  entrypoint: z.string().min(1).max(1024),
+  files: z.array(metadata).min(1).max(500),
+  contextText: z.string().max(1048576).optional(),
+  materials: z
+    .array(
+      z.strictObject({
+        path: z.string().max(1024),
+        filename: z.string().min(1).max(255),
+        name: z
+          .string()
+          .min(1)
+          .max(255)
+          .regex(/^\P{Cc}+$/u),
+        mediaType: z.string().max(100),
+        sha256: z.string().regex(/^[a-f0-9]{64}$/),
+      }),
+    )
+    .max(50)
+    .optional(),
+});
+export const contentHash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
+function invalid(message: string): never {
+  throw new BadRequestException({ code: 'INVALID_TRANSFER_MANIFEST', message });
+}
+export function utf8(bytes: Buffer): string {
+  try {
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    throw new BadRequestException('Text files must contain valid UTF-8');
+  }
+}
+
+export async function importBundle(
+  archive: Buffer,
+  entrypointOverride?: string,
+): Promise<TransferBundle> {
+  const entries = await readZip(archive);
+  const byPath = new Map(entries.map((e) => [e.path, e.bytes]));
+  const manifestBytes = byPath.get(MANIFEST_PATH);
+  let specs: {
+    path: string;
+    contentKind?: 'text' | 'binary';
+    mediaType?: string;
+    sha256?: string;
+  }[];
+  let contextText = '',
+    entrypoint = entrypointOverride;
+  const materials: BundleMaterial[] = [];
+  const used = new Set<string>();
+  if (manifestBytes) {
+    if (manifestBytes.length > 2 * 1024 * 1024) invalid('Manifest is limited to 2 MiB');
+    let json: unknown;
+    try {
+      json = JSON.parse(utf8(manifestBytes));
+    } catch {
+      invalid('Manifest must be valid UTF-8 JSON');
+    }
+    const parsed = manifestSchema.safeParse(json);
+    if (!parsed.success) invalid('Unsupported or malformed transfer manifest');
+    const manifest = parsed.data;
+    if (
+      entrypointOverride !== undefined &&
+      normalizedProjectPath(entrypointOverride) !== normalizedProjectPath(manifest.entrypoint)
+    )
+      invalid('Entrypoint override conflicts with the manifest');
+    entrypoint = manifest.entrypoint;
+    contextText = manifest.contextText ?? '';
+    used.add(MANIFEST_PATH);
+    if (manifest.profile === 'document' && (contextText || (manifest.materials?.length ?? 0) > 0))
+      invalid('Document profile cannot include context or materials');
+    specs = manifest.files;
+    for (const item of manifest.materials ?? []) {
+      if (!/^\.typstoria\/materials\/\d{1,3}$/.test(item.path) || used.has(item.path))
+        invalid('Invalid or duplicate material archive path');
+      const bytes = byPath.get(item.path);
+      if (!bytes || contentHash(bytes) !== item.sha256)
+        invalid('Material is missing or its hash does not match');
+      const detected = validateMaterialFile({
+        originalname: item.filename,
+        mimetype: item.mediaType,
+        buffer: bytes,
+        size: bytes.length,
+      });
+      if (detected.mediaType !== item.mediaType) invalid('Material format does not match manifest');
+      materials.push({
+        filename: detected.filename,
+        name: item.name,
+        mediaType: detected.mediaType,
+        bytes,
+      });
+      used.add(item.path);
+    }
+  } else specs = entries.map((e) => ({ path: e.path }));
+  const files: BundleFile[] = [];
+  const paths = new Set<string>();
+  for (const spec of specs) {
+    const path = normalizedProjectPath(spec.path);
+    if (paths.has(path) || used.has(path)) invalid('Duplicate file path');
+    paths.add(path);
+    used.add(path);
+    const bytes = byPath.get(path);
+    if (!bytes) invalid('File listed in manifest is missing');
+    if (spec.sha256 !== undefined && contentHash(bytes) !== spec.sha256)
+      invalid('File hash does not match manifest');
+    const binary =
+      spec.contentKind === 'binary' ||
+      (spec.contentKind === undefined &&
+        /\.(?:png|jpe?g|gif|webp|pdf|ttf|otf|woff2?)$/i.test(path));
+    if (binary) {
+      const detected = await validateResourceFile({
+        originalname: path.split('/').at(-1)!,
+        mimetype: spec.mediaType ?? 'application/octet-stream',
+        buffer: bytes,
+        size: bytes.length,
+      });
+      files.push({ path, bytes, contentKind: 'binary', mediaType: detected.mediaType });
+    } else {
+      const text = utf8(bytes);
+      validateText(text);
+      files.push({ path, bytes, contentKind: 'text', mediaType: 'text/plain; charset=utf-8' });
+    }
+  }
+  if (entries.some((e) => !used.has(e.path))) invalid('Archive contains unlisted files');
+  const candidates = files.filter((f) => f.contentKind === 'text' && f.path.endsWith('.typ'));
+  if (entrypoint === undefined) {
+    if (candidates.length !== 1)
+      throw new UnprocessableEntityException({
+        code: 'ENTRYPOINT_REQUIRED',
+        message: 'Select entrypoint explicitly when an archive has zero or multiple .typ files',
+        details: { candidates: candidates.map((f) => f.path) },
+      });
+    entrypoint = candidates[0]!.path;
+  }
+  const bundle = { entrypoint: normalizedProjectPath(entrypoint), files, materials, contextText };
+  validateBundle(bundle);
+  return bundle;
+}
+
+export function validateBundle(bundle: TransferBundle): void {
+  validateText(bundle.contextText);
+  const files = bundle.files.map((f, i) => ({
+    fileId: -(i + 1),
+    path: f.path,
+    contentKind: f.contentKind,
+    mediaType: f.mediaType,
+    blobId: null,
+    sha256: contentHash(f.bytes),
+    sizeBytes: f.bytes.length,
+  }));
+  applyTextChanges({ mainFileId: 0, contextText: bundle.contextText, files }, [
+    { type: 'setEntrypoint', path: bundle.entrypoint },
+  ]);
+  const total =
+    bundle.files.reduce((s, f) => s + f.bytes.length, Buffer.byteLength(bundle.contextText)) +
+    bundle.materials.reduce((s, m) => s + m.bytes.length, 0);
+  if (total > MAX_EXPANDED_BYTES || bundle.materials.length > 50)
+    throw new PayloadTooLargeException({
+      code: 'ARCHIVE_LIMIT',
+      message: 'Transfer content is limited to 64 MiB / 50 materials',
+    });
+}
+
+export function bundleEntries(bundle: TransferBundle, profile: TransferProfile): ArchiveEntry[] {
+  const selected = {
+    ...bundle,
+    contextText: profile === 'project' ? bundle.contextText : '',
+    materials: profile === 'project' ? bundle.materials : [],
+  };
+  validateBundle(selected);
+  const entries: ArchiveEntry[] = selected.files.map((f) => ({ path: f.path, bytes: f.bytes }));
+  const materials = selected.materials.map((m, index) => {
+    const path = `.typstoria/materials/${index}`;
+    entries.push({ path, bytes: m.bytes });
+    return {
+      path,
+      filename: m.filename,
+      name: m.name,
+      mediaType: m.mediaType,
+      sha256: contentHash(m.bytes),
+    };
+  });
+  const manifest = {
+    format: 'typstoria',
+    version: 1,
+    profile,
+    entrypoint: selected.entrypoint,
+    files: selected.files.map((f) => ({
+      path: f.path,
+      contentKind: f.contentKind,
+      mediaType: f.mediaType,
+      sha256: contentHash(f.bytes),
+    })),
+    ...(profile === 'project' ? { contextText: selected.contextText, materials } : {}),
+  };
+  entries.push({ path: MANIFEST_PATH, bytes: Buffer.from(JSON.stringify(manifest)) });
+  return entries;
+}
+
+export async function exportBundle(
+  bundle: TransferBundle,
+  profile: TransferProfile,
+): Promise<Buffer> {
+  return writeZip(bundleEntries(bundle, profile));
+}

@@ -16,6 +16,7 @@ import { hashToken } from '../domain/tokens';
 import type { AuthRequest } from '../http/auth-request';
 import type { AccountDto } from '../http/identity.dto';
 import { userDto } from '../http/identity.dto';
+import { boundedMaintenanceQuery } from '../../../infrastructure/database/bounded-maintenance-query';
 
 type Identity = NonNullable<AuthRequest['identity']>;
 
@@ -97,7 +98,10 @@ export class AccountService {
         throw this.invalidToken();
       // Database FKs remove owned projects, snapshots, jobs, sessions and challenges atomically.
       // Immutable bytes/repositories are inaccessible after commit; physical GC is deferred.
-      await manager.delete(User, { id: user.id });
+      await boundedMaintenanceQuery(manager.queryRunner!, 'DELETE FROM users WHERE id=$1', [
+        user.id,
+      ]);
+      await boundedMaintenanceQuery(manager.queryRunner!, 'SET CONSTRAINTS ALL IMMEDIATE');
     });
   }
 

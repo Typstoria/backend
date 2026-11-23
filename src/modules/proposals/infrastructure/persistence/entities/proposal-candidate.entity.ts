@@ -1,4 +1,5 @@
 import {
+  Index,
   Check,
   Column,
   CreateDateColumn,
@@ -10,6 +11,8 @@ import {
 import type { TextChange } from '../../../../projects/domain/text-changes';
 
 @Entity({ name: 'proposal_candidates' })
+@Index('proposal_candidates_base_revision_idx', ['baseRevisionId'])
+@Index('proposal_candidates_snapshot_idx', ['snapshotId'])
 @Unique('proposal_candidates_version_key', ['proposalId', 'version'])
 @Unique('proposal_candidates_target_key', ['proposalId', 'version', 'projectId', 'snapshotId'])
 @Check('proposal_candidates_version_check', '"version" >= 1 AND "version" <= 100')

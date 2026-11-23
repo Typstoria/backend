@@ -20,18 +20,34 @@ export const databaseEnvironmentSchema = z.object({
   DATABASE_POOL_SIZE: z.coerce.number().int().min(1).max(100).default(10),
 });
 
+const optionalSetting = (schema: z.ZodType) =>
+  z.preprocess((value) => (value === '' ? undefined : value), schema.optional());
 const workerEnvironmentSchema = databaseEnvironmentSchema.extend({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   GIT_STORAGE_PATH: z.string().trim().min(1).default('.local/history'),
   GIT_BINARY_PATH: z.string().trim().min(1).default('/usr/bin/git'),
   TYPST_BINARY_PATH: z.string().trim().min(1).default('/usr/local/bin/typst'),
+  TYPST_CATALOG_PATH: optionalSetting(z.string().trim().min(1)),
+  GITHUB_APP_ID: optionalSetting(z.string().regex(/^[1-9]\d{0,18}$/)),
+  GITHUB_APP_SLUG: optionalSetting(z.string().regex(/^[a-z0-9-]{1,100}$/)),
+  GITHUB_CLIENT_ID: optionalSetting(z.string().min(1).max(200)),
+  GITHUB_CLIENT_SECRET: optionalSetting(z.string().min(1)),
+  GITHUB_APP_PRIVATE_KEY_PATH: optionalSetting(z.string().trim().min(1)),
+  GITHUB_TOKEN_ENCRYPTION_KEY: optionalSetting(z.string().regex(/^[A-Za-z0-9_-]{43}$/)),
+  GITHUB_WEBHOOK_SECRET: optionalSetting(z.string().min(32)),
+  TINYMIST_BINARY_PATH: z.string().trim().min(1).default('/usr/local/bin/tinymist'),
+  EDITOR_WORK_PATH: z.string().trim().min(1).default('.local/editor'),
   COMPILE_WORK_PATH: z.string().trim().min(1).default('.local/compile'),
+  RETENTION_DELETED_PROJECT_DAYS: z.coerce.number().int().min(1).max(3650).default(30),
+  RETENTION_PROPOSAL_DAYS: z.coerce.number().int().min(1).max(3650).default(30),
+  RETENTION_AUDIT_DAYS: z.coerce.number().int().min(1).max(3650).default(90),
   BLOB_STORAGE_PATH: z.string().trim().min(1).default('.local/blobs'),
 });
 
 const environmentSchema = workerEnvironmentSchema
   .extend({
     HOST: z.string().min(1).default('127.0.0.1'),
+    TRUST_PROXY: z.enum(['false', 'loopback']).default('false'),
     PORT: z.coerce.number().int().min(1).max(65535).default(3000),
     CORS_ORIGINS: z
       .string()

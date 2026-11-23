@@ -28,6 +28,45 @@ export const changeBatch = {
         z.strictObject({ type: z.literal('updateContext'), content }),
         z.strictObject({ type: z.literal('attachFile'), uploadId: id, path }),
         z.strictObject({ type: z.literal('replaceFile'), fileId: id, uploadId: id }),
+        z.strictObject({
+          type: z.literal('attachMaterial'),
+          versionId: id,
+          name: z
+            .string()
+            .min(1)
+            .max(255)
+            .regex(/^\P{Cc}+$/u)
+            .optional(),
+        }),
+        z.strictObject({
+          type: z.literal('replaceMaterial'),
+          materialId: id,
+          versionId: id,
+          name: z
+            .string()
+            .min(1)
+            .max(255)
+            .regex(/^\P{Cc}+$/u)
+            .optional(),
+        }),
+        z.strictObject({ type: z.literal('removeMaterial'), materialId: id }),
+        z.strictObject({
+          type: z.literal('createAnnotation'),
+          anchor: z.strictObject({
+            fileId: id,
+            start: z.number().int().min(0).max(MAX_TEXT_BYTES),
+            end: z.number().int().min(1).max(MAX_TEXT_BYTES),
+            quote: z.string().min(1).max(2000),
+            prefix: z.string().max(80).default(''),
+            suffix: z.string().max(80).default(''),
+          }),
+          body: z.string().min(1).max(5000),
+        }),
+        z.strictObject({
+          type: z.literal('resolveAnnotation'),
+          annotationId: id,
+          expectedAnnotationVersion: id,
+        }),
       ]),
     )
     .min(1)

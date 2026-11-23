@@ -1,4 +1,4 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsInt, Max, Min } from 'class-validator';
 import { entityIdSchema } from '../../../common/http/entity-id-schema';
 import type { CompileErrorCode, CompileStatus } from '../domain/compilation';
@@ -11,16 +11,27 @@ export class CreateCompilationDto {
   revisionId!: number;
 }
 
+export class DiagnosticPositionDto {
+  line!: number;
+  character!: number;
+}
+export class DiagnosticRangeDto {
+  start!: DiagnosticPositionDto;
+  end!: DiagnosticPositionDto;
+}
 export class CompileDiagnosticDto {
   @ApiProperty({ ...entityIdSchema, nullable: true }) fileId!: number | null;
   @ApiProperty({ type: String, nullable: true, example: 'main.typ' }) path!: string | null;
   severity!: 'error' | 'warning';
   @ApiProperty({ example: 'unclosed delimiter' }) message!: string;
-  /** Exact UTF-16 ranges are not available in this CLI adapter yet. */
-  @ApiProperty({ nullable: true, type: 'object', additionalProperties: false }) range!: null;
+  /** Zero-based UTF-16 point. start=end because CLI does not provide an end span; null for unknown source locations. */
+  @ApiProperty({ nullable: true, type: DiagnosticRangeDto }) range!: DiagnosticRangeDto | null;
 }
 
 export class CompilationDto {
+  @ApiProperty({ type: String, required: false }) editorSessionId?: string;
+  @ApiPropertyOptional({ type: 'object', additionalProperties: { type: 'integer' } })
+  documentVersions?: Record<string, number> | null;
   @ApiProperty(entityIdSchema) id!: number;
   @ApiProperty(entityIdSchema) projectId!: number;
   @ApiProperty({

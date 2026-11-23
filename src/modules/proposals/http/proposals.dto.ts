@@ -1,3 +1,4 @@
+import { MaterialMetadataDto } from '../../context/material-metadata.dto';
 import { ApiProperty, ApiPropertyOptional, OmitType, PickType } from '@nestjs/swagger';
 import { IsBoolean, IsInt, IsOptional, Matches, Max, Min } from 'class-validator';
 import { Transform } from 'class-transformer';
@@ -97,6 +98,7 @@ export class ProposalCandidateDto extends PickType(ProjectChangesDto, ['operatio
   candidateManifestHash!: string;
   @ApiProperty(entityIdSchema) mainFileId!: number;
   contextText!: string;
+  materials!: MaterialMetadataDto[];
   tree!: ProjectFileDto[];
 }
 
@@ -107,6 +109,7 @@ export class ProposalTextFileDto extends ProjectFileDto {
 
 export class ProposalDiffDto extends PickType(RevisionDiffDto, [
   'files',
+  'materials',
   'context',
   'entrypoint',
 ] as const) {
@@ -114,6 +117,11 @@ export class ProposalDiffDto extends PickType(RevisionDiffDto, [
   @ApiProperty(entityIdSchema) proposalId!: number;
   candidateVersion!: number;
   candidateManifestHash!: string;
+  @ApiProperty({
+    type: [Object],
+    description: 'Annotation operations reviewed and applied only on acceptance.',
+  })
+  annotationOperations!: object[];
 }
 
 export type ValidationStatus =

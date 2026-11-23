@@ -15,6 +15,7 @@ import {
 })
 @ForeignKey('User', ['actorId'], ['id'], {
   name: 'audit_events_actor_fkey',
+  onDelete: 'CASCADE',
   deferrable: 'INITIALLY DEFERRED',
 })
 export class AuditEvent {
@@ -24,8 +25,8 @@ export class AuditEvent {
   })
   id!: number;
 
-  @Column({ name: 'project_id', type: 'integer' })
-  projectId!: number;
+  @Column({ name: 'project_id', type: 'integer', nullable: true })
+  projectId!: number | null;
 
   @Column({ name: 'actor_id', type: 'integer' })
   actorId!: number;

@@ -1,3 +1,4 @@
+import { TextAnchorDto } from '../../annotations/annotation.dto';
 import { Type, Transform } from 'class-transformer';
 import { BadRequestException } from '@nestjs/common';
 import {
@@ -31,6 +32,11 @@ export class ChangeOperationDto {
     'updateContext',
     'attachFile',
     'replaceFile',
+    'attachMaterial',
+    'replaceMaterial',
+    'removeMaterial',
+    'createAnnotation',
+    'resolveAnnotation',
   ])
   type!: string;
 }
@@ -137,7 +143,47 @@ export class ReplaceFileDto extends ChangeOperationDto {
   uploadId!: number;
 }
 
+export class AttachMaterialDto extends ChangeOperationDto {
+  @Equals('attachMaterial') type!: 'attachMaterial';
+  @ApiProperty(entityId) @IsInt() @Min(1) @Max(2147483647) versionId!: number;
+  @ApiPropertyOptional()
+  @ValidateIf((_o, v: unknown) => v !== undefined)
+  @IsString()
+  @Length(1, 255)
+  @Matches(/^\P{Cc}+$/u)
+  name?: string;
+}
+export class ReplaceMaterialDto extends ChangeOperationDto {
+  @ApiProperty(entityId) @IsInt() @Min(1) @Max(2147483647) versionId!: number;
+  @ApiPropertyOptional()
+  @ValidateIf((_o, v: unknown) => v !== undefined)
+  @IsString()
+  @Length(1, 255)
+  @Matches(/^\P{Cc}+$/u)
+  name?: string;
+  @Equals('replaceMaterial') type!: 'replaceMaterial';
+  @ApiProperty(entityId) @IsInt() @Min(1) @Max(2147483647) materialId!: number;
+}
+export class RemoveMaterialDto extends ChangeOperationDto {
+  @Equals('removeMaterial') type!: 'removeMaterial';
+  @ApiProperty(entityId) @IsInt() @Min(1) @Max(2147483647) materialId!: number;
+}
+export class CreateAnnotationOperationDto extends ChangeOperationDto {
+  @Equals('createAnnotation') type!: 'createAnnotation';
+  @IsObject() @ValidateNested() @Type(() => TextAnchorDto) anchor!: TextAnchorDto;
+  @IsString() @Length(1, 5000) body!: string;
+}
+export class ResolveAnnotationOperationDto extends ChangeOperationDto {
+  @Equals('resolveAnnotation') type!: 'resolveAnnotation';
+  @ApiProperty(entityId) @IsInt() @Min(1) @Max(2147483647) annotationId!: number;
+  @IsInt() @Min(1) @Max(2147483647) expectedAnnotationVersion!: number;
+}
 const changeOperationTypes = [
+  { name: 'attachMaterial', value: AttachMaterialDto },
+  { name: 'replaceMaterial', value: ReplaceMaterialDto },
+  { name: 'removeMaterial', value: RemoveMaterialDto },
+  { name: 'createAnnotation', value: CreateAnnotationOperationDto },
+  { name: 'resolveAnnotation', value: ResolveAnnotationOperationDto },
   { name: 'attachFile', value: AttachFileDto },
   { name: 'replaceFile', value: ReplaceFileDto },
   { name: 'createFile', value: CreateTextFileDto },
@@ -149,6 +195,11 @@ const changeOperationTypes = [
 ];
 export const changeOperationModels = changeOperationTypes.map(({ value }) => value);
 export type TextChangeDto =
+  | AttachMaterialDto
+  | ReplaceMaterialDto
+  | RemoveMaterialDto
+  | CreateAnnotationOperationDto
+  | ResolveAnnotationOperationDto
   | AttachFileDto
   | ReplaceFileDto
   | CreateTextFileDto

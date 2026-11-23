@@ -1,6 +1,8 @@
-import { Column, Entity, ForeignKey, PrimaryColumn, Unique } from 'typeorm';
+import { Index, Column, Entity, ForeignKey, PrimaryColumn, Unique } from 'typeorm';
 
 @Entity({ name: 'snapshot_files' })
+@Index('snapshot_files_file_idx', ['fileId'])
+@Index('snapshot_files_blob_idx', ['blobId'])
 @Unique('snapshot_files_snapshot_path_key', ['snapshotId', 'normalizedPath'])
 @ForeignKey('ProjectSnapshot', ['snapshotId', 'projectId'], ['id', 'projectId'], {
   name: 'snapshot_files_snapshot_fkey',

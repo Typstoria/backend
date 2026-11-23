@@ -1,3 +1,10 @@
+import { createHash } from 'node:crypto';
+import {
+  checkOwnerQuota,
+  publishBlobs,
+  OwnerQuotaError,
+} from '../../files/infrastructure/owner-quota';
+import { WebSession } from '../../identity/infrastructure/persistence/entities/web-session.entity';
 import { Proposal } from '../../proposals/infrastructure/persistence/entities/proposal.entity';
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
@@ -46,12 +53,19 @@ export class CompileProcessor {
         result = await this.runner.compile(input, controller.signal);
         if (result.status === 'succeeded') {
           if (!result.pdf) throw new Error('Missing PDF');
+          await checkOwnerQuota(this.database.manager, job.ownerId, [
+            {
+              sha256: createHash('sha256').update(result.pdf).digest('hex'),
+              sizeBytes: result.pdf.length,
+            },
+          ]);
           artifact = await this.storage.put(job.ownerId, result.pdf);
         }
-      } catch {
+      } catch (error) {
         result = {
           status: 'failed',
-          errorCode: 'STORAGE_UNAVAILABLE',
+          errorCode:
+            error instanceof OwnerQuotaError ? 'STORAGE_QUOTA_EXCEEDED' : 'STORAGE_UNAVAILABLE',
           diagnostics: [],
           compilerFingerprint: '',
         };
@@ -180,16 +194,16 @@ export class CompileProcessor {
         ) && job.attempts < COMPILE_ATTEMPTS;
       let artifactBlobId: number | null = null;
       if (artifact && result.status === 'succeeded') {
-        await manager
-          .createQueryBuilder()
-          .insert()
-          .into(Blob)
-          .values({ ...artifact, ownerId: job.ownerId, mediaType: 'application/pdf' })
-          .orIgnore()
-          .execute();
-        artifactBlobId = (
-          await manager.findOneByOrFail(Blob, { ownerId: job.ownerId, sha256: artifact.sha256 })
-        ).id;
+        try {
+          await publishBlobs(manager, job.ownerId, [{ ...artifact, mediaType: 'application/pdf' }]);
+        } catch (error) {
+          if (!(error instanceof OwnerQuotaError)) throw error;
+          result = { ...result, status: 'failed', errorCode: 'STORAGE_QUOTA_EXCEEDED' };
+        }
+        if (result.status === 'succeeded')
+          artifactBlobId = (
+            await manager.findOneByOrFail(Blob, { ownerId: job.ownerId, sha256: artifact.sha256 })
+          ).id;
       }
       await manager.update(
         CompileJob,
@@ -216,6 +230,26 @@ export class CompileProcessor {
       lock: { mode: 'pessimistic_read' },
     });
     if (!project) return false;
+    if (job.editorSessionId !== null) {
+      if (!job.editorExpiresAt || job.editorExpiresAt.getTime() <= Date.now()) return false;
+      const session = await manager
+        .getRepository(WebSession)
+        .createQueryBuilder('session')
+        .innerJoinAndSelect('session.user', 'user')
+        .where('session.id=:id AND session.userId=:owner', {
+          id: job.editorCredentialId,
+          owner: job.ownerId,
+        })
+        .getOne();
+      if (
+        !session ||
+        session.revokedAt ||
+        session.expiresAt.getTime() <= Date.now() ||
+        session.authVersion !== session.user.authVersion ||
+        !session.user.emailVerifiedAt
+      )
+        return false;
+    }
     if (job.proposalId !== null) {
       const proposal = await manager.findOneBy(Proposal, {
         id: job.proposalId,

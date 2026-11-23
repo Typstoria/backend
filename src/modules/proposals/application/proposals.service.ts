@@ -1,3 +1,6 @@
+import { checkRevisionQuota } from '../../files/infrastructure/owner-quota';
+import { readMaterials, changeMaterials } from '../../context/material-draft';
+import { AnnotationsService } from '../../annotations/annotations.service';
 import { requireScope } from '../../../common/actor/access-policy';
 import {
   ConflictException,
@@ -63,6 +66,7 @@ export class ProposalsService {
     private readonly uploads: ProjectUploadsService,
     private readonly storage: BlobStorage,
     private readonly diffs: RevisionDiffService,
+    private readonly annotations: AnnotationsService,
   ) {}
 
   async create(
@@ -274,6 +278,12 @@ export class ProposalsService {
       .addSelect('candidate.operations')
       .where('candidate.id = :id', { id: candidate.id })
       .getOneOrFail();
+    if (
+      stored.operations.some(
+        (op) => op.type === 'createAnnotation' || op.type === 'resolveAnnotation',
+      )
+    )
+      requireScope(actor, 'annotations:read');
     return {
       operations: stored.operations,
       proposalId: id,
@@ -283,6 +293,7 @@ export class ProposalsService {
       candidateManifestHash: snapshot.manifestHash,
       mainFileId: snapshot.mainFileId,
       contextText: snapshot.contextText,
+      materials: await readMaterials(this.database.manager, projectId, snapshot.id),
       tree: files.map(this.fileMetadata),
     };
   }
@@ -363,7 +374,18 @@ export class ProposalsService {
       id: candidate.snapshotId,
       projectId,
     });
+    const reviewed = await this.database
+      .getRepository(ProposalCandidate)
+      .createQueryBuilder('candidate')
+      .addSelect('candidate.operations')
+      .where('candidate.id=:id', { id: candidate.id })
+      .getOneOrFail();
+    const annotationOperations = reviewed.operations.filter(
+      (op) => op.type === 'createAnnotation' || op.type === 'resolveAnnotation',
+    );
+    if (annotationOperations.length) requireScope(actor, 'annotations:read');
     return {
+      annotationOperations,
       baseRevisionId: base.id,
       proposalId: id,
       candidateVersion: candidate.version,
@@ -390,6 +412,19 @@ export class ProposalsService {
         id: candidate.snapshotId,
         projectId,
       });
+      const reviewed = await manager
+        .getRepository(ProposalCandidate)
+        .createQueryBuilder('candidate')
+        .addSelect('candidate.operations')
+        .where('candidate.id = :id', { id: candidate.id })
+        .getOneOrFail();
+      await this.annotations.check(
+        manager,
+        actor,
+        projectId,
+        candidate.baseRevisionId,
+        reviewed.operations,
+      );
       const base = await manager.findOneByOrFail(ProjectRevision, {
         id: candidate.baseRevisionId,
         projectId,
@@ -527,6 +562,7 @@ export class ProposalsService {
       });
       let accepted = current;
       if (currentSnapshot.manifestHash !== snapshot.manifestHash) {
+        await checkRevisionQuota(manager, actor.userId);
         accepted = await manager.save(
           ProjectRevision,
           manager.create(ProjectRevision, {
@@ -547,6 +583,21 @@ export class ProposalsService {
         );
         await manager.insert(GitRevisionMapping, { revisionId: accepted.id, projectId });
       }
+      const reviewed = await manager
+        .getRepository(ProposalCandidate)
+        .createQueryBuilder('candidate')
+        .addSelect('candidate.operations')
+        .where('candidate.id=:id', { id: candidate.id })
+        .getOneOrFail();
+      await this.annotations.apply(
+        manager,
+        actor,
+        projectId,
+        candidate.baseRevisionId,
+        reviewed.operations,
+        requestId,
+        proposal.channel,
+      );
       await manager.update(
         Proposal,
         { id },
@@ -594,7 +645,10 @@ export class ProposalsService {
 
   private async prepare(actor: UserActor, projectId: number, input: CreateProposalDto) {
     for (const operation of input.operations) {
-      if (operation.type === 'updateContext') requireScope(actor, 'context:read');
+      if (operation.type === 'createAnnotation' || operation.type === 'resolveAnnotation')
+        requireScope(actor, 'annotations:read', 'documents:read');
+      else if (operation.type.endsWith('Material')) requireScope(actor, 'context:read');
+      else if (operation.type === 'updateContext') requireScope(actor, 'context:read');
       else requireScope(actor, 'documents:read');
       if ('uploadId' in operation) requireScope(actor, 'uploads:stage');
     }
@@ -629,7 +683,25 @@ export class ProposalsService {
       input.operations,
       resources,
     );
-    return { draft, uploadIds, staged: await stageSnapshot(this.storage, actor.userId, draft) };
+    draft.materials = await changeMaterials(
+      this.database.manager,
+      projectId,
+      actor.userId,
+      base.id,
+      input.operations,
+    );
+    await this.annotations.check(
+      this.database.manager,
+      actor,
+      projectId,
+      revision.id,
+      input.operations,
+    );
+    return {
+      draft,
+      uploadIds,
+      staged: await stageSnapshot(this.storage, actor.userId, draft, this.database.manager),
+    };
   }
 
   private async owned(

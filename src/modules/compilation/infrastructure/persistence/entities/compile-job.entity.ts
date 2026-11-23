@@ -14,10 +14,17 @@ import type {
 } from '../../../domain/compilation';
 
 @Entity({ name: 'compile_jobs' })
+@Index('compile_jobs_candidate_idx', ['proposalId'])
+@Index('compile_jobs_snapshot_idx', ['snapshotId'])
+@Index('compile_jobs_revision_idx', ['revisionId'])
 @Check(
   'compile_jobs_target_check',
-  `("revision_id" IS NOT NULL AND "proposal_id" IS NULL AND "candidate_version" IS NULL) OR ("revision_id" IS NULL AND "proposal_id" IS NOT NULL AND "candidate_version" IS NOT NULL)`,
+  `(("revision_id" IS NOT NULL AND "proposal_id" IS NULL AND "candidate_version" IS NULL) OR ("revision_id" IS NULL AND "proposal_id" IS NOT NULL AND "candidate_version" IS NOT NULL)) AND "editor_session_id" IS NULL AND "editor_credential_id" IS NULL AND "editor_expires_at" IS NULL AND "document_versions" IS NULL OR ("revision_id" IS NULL AND "proposal_id" IS NULL AND "candidate_version" IS NULL AND "editor_session_id" IS NOT NULL AND "editor_credential_id" IS NOT NULL AND "editor_expires_at" IS NOT NULL AND "document_versions" IS NOT NULL)`,
 )
+@ForeignKey('WebSession', ['editorCredentialId'], ['id'], {
+  name: 'compile_jobs_editor_credential_fkey',
+  onDelete: 'CASCADE',
+})
 @ForeignKey(
   'ProposalCandidate',
   ['proposalId', 'candidateVersion', 'projectId', 'snapshotId'],
@@ -59,6 +66,16 @@ export class CompileJob {
   @Column({ name: 'proposal_id', type: 'integer', nullable: true }) proposalId!: number | null;
   @Column({ name: 'candidate_version', type: 'integer', nullable: true }) candidateVersion!:
     number | null;
+  @Column({ name: 'editor_session_id', type: 'uuid', nullable: true }) editorSessionId!:
+    string | null;
+  @Column({ name: 'editor_credential_id', type: 'integer', nullable: true }) editorCredentialId!:
+    number | null;
+  @Column({ name: 'editor_expires_at', type: 'timestamptz', nullable: true })
+  editorExpiresAt!: Date | null;
+  @Column({ name: 'document_versions', type: 'jsonb', nullable: true }) documentVersions!: Record<
+    string,
+    number
+  > | null;
   @Column({ name: 'snapshot_id', type: 'integer' }) snapshotId!: number;
   @Column({ name: 'input_manifest_hash', type: 'varchar', length: 64 }) inputManifestHash!: string;
   @Column({ type: 'varchar', length: 16, default: 'queued' }) status!: CompileStatus;

@@ -72,7 +72,7 @@ LSP/Tinymist і парсери context materials також обробляють
 | Proposal batch                 | До 200 операцій у межах project quotas                       |
 | LSP                            | До 2 sessions на користувача, idle timeout 10 хвилин         |
 
-Реалізований ресурсний staging має TTL 24 години та квоти unexpired references: 400/256 MiB на owner, включно з прикріпленими. Формати, перевірки й поведінка expiry описані у [14-resource-uploads.md](14-resource-uploads.md). Поточний snapshot обмежений 500 файлами та 64 MiB включно з текстовим контекстом; context materials ще не реалізовані.
+Реалізований ресурсний staging має TTL 24 години та квоти unexpired references: 400/256 MiB на owner, включно з прикріпленими. Формати, перевірки й поведінка expiry описані у [14-resource-uploads.md](14-resource-uploads.md). Поточний snapshot обмежений 500 файлами та 64 MiB включно з текстовим контекстом; Контекстні матеріали мають окремі квоти та ізольований extraction worker: див. [20-context-and-annotations.md](20-context-and-annotations.md).
 
 До публічного запуску додаються квоти загальної історії/кандидатів/артефактів на користувача, queued jobs і запитів за інтервал. Обсяг поточного snapshot сам по собі не стримує необмежений ріст історії.
 
@@ -111,3 +111,5 @@ GitHub backup користувача не є backup всієї системи: �
 Узгоджена копія: зафіксувати DB snapshot/backup boundary, зберегти всі blobs, на які він посилається, призупинити GC до завершення backup; metadata inventory і checksums зберігати разом. Blobs immutable, тому пізніші нові blobs не шкодять такій копії. Автоматичне очищення не повинно видаляти об'єкти активного backup.
 
 Restore drill на чистому середовищі перевіряє login, приватний проєкт, кілька історичних ревізій, candidate proposal, context materials, компіляцію і Git reconciliation. Тільки наявність архіву без такого тесту не є виконанням вимоги відновлення.
+
+P9 implementation: [offline maintenance, узгоджений system backup, restore/load evidence та deployment templates](23-release-and-operations.md). Для локального reverse proxy додано `TRUST_PROXY=loopback`; default false не довіряє forwarded IP. Ціль production load і live external acceptance залишаються відкритими.

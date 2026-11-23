@@ -14,40 +14,39 @@
 
 Первинні та зовнішні ключі сутностей — додатні PostgreSQL `integer` з автоінкрементом для PK; в API це JSON numbers. Git hashes, OAuth client identifiers, requestId і випадкові секрети токенів залишаються рядками.
 
-| Сутність                   | Основні поля та призначення                                                                                                                                                                 |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| User                       | id integer auto-increment, normalizedEmail unique, passwordHash nullable (Google-only), googleSubject nullable unique, emailVerifiedAt, authVersion, timestamps                             |
-| WebSession                 | userId, хеш випадкового session secret, authVersion, userAgent, expiresAt, revokedAt; серверна сесія                                                                                        |
-| IdentityChallenge          | userId, kind verify/reset, tokenHash, expiresAt, consumedAt                                                                                                                                 |
-| PersonalAccessToken        | userId, publicId, secretHash, name, scopes, expiresAt, revokedAt, lastUsedAt                                                                                                                |
-| CredentialProjectGrant     | PAT/OAuth grant → дозволені projectId; загальний доступ до всіх проєктів лише за явним вибором                                                                                              |
-| OAuthClient / OAuthGrant   | client metadata, user, scopes, project grants, timestamps, revokedAt                                                                                                                        |
-| OAuth provider storage     | Codes, tokens, refresh families і consent через adapter бібліотеки; секрети не в довільних JSON-логах                                                                                       |
-| Project                    | id, ownerId, title, currentRevisionId, nextRevisionNumber, deletedAt                                                                                                                        |
-| FileIdentity               | id, projectId, createdAt; сталий ID логічного файла через перейменування                                                                                                                    |
-| Blob                       | id, tenant ownerId, storageKey, sha256, sizeBytes, mediaType, createdAt                                                                                                                     |
-| StagedUpload               | id, projectId, ownerId, blobId, filename, mediaType, expiresAt; повторно придатний reference                                                                                                |
-| ProjectSnapshot            | id, projectId, mainFileId, contextText, manifestHash, createdAt; незмінний стан вмісту                                                                                                      |
-| ProjectRevision            | id, projectId, number, parentRevisionId, snapshotId, actorId, channel, operation, summary, createdAt; прийнята версія                                                                       |
-| SnapshotFile               | snapshotId, fileId, normalizedPath, blobId, contentKind, mediaType; дерево файлів документа                                                                                                 |
-| ContextMaterial            | сталий ID матеріалу та projectId                                                                                                                                                            |
-| SnapshotMaterial           | snapshotId, materialId, filename, blobId, description; версія прикріпленого джерела                                                                                                         |
-| MaterialExtraction         | blobId, parserFingerprint, status, text/index object key, error; повторно використовуваний витяг                                                                                            |
-| GitRevisionMapping         | revisionId unique, commitSha, parentSha, status pending/ready/failed, error, attempts                                                                                                       |
-| CompileJob                 | id, projectId, snapshotId, revisionId?, proposalId?, candidateVersion?, inputManifestHash, compilerFingerprint, status, attempt, leaseToken, leaseUntil, timestamps, diagnostics, errorCode |
-| CompileArtifact            | compileJobId, blobId, kind pdf/log, expiresAt                                                                                                                                               |
-| ChangeProposal             | id, projectId, creatorId, channel, version, status, acceptedRevisionId?, createdAt, expiresAt; base/hash/summary/latestValidation читаються з candidate/validation                          |
-| ProposalCandidate          | proposalId, projectId, version, baseRevisionId, snapshotId, summary, operations; незмінна версія кандидата                                                                                  |
-| ProposalValidation         | id, proposalId, projectId, candidateVersion, snapshotId, compileJobId?, createdAt; status/hash обчислюються з job/snapshot                                                                  |
-| Annotation                 | id, projectId, authorId, source web/mcp, body, status active/resolved, version                                                                                                              |
-| AnnotationAnchor           | annotationId, fileId, revisionId, UTF-16 range, exactQuote, prefix, suffix, status attached/outdated/orphaned                                                                               |
-| Template / TemplateVersion | ownerId? для системних, title, immutable snapshot manifest, entrypoint, approved included materials                                                                                         |
-| TemplateShare              | templateVersionId, randomTokenHash, revokedAt, expiresAt?; capability лише на вибраний знімок                                                                                               |
-| BackupConnection           | ownerId, GitHub installationId, repo ID, branch, includeContext, enabled                                                                                                                    |
-| BackupRun                  | connectionId, projectId, revisionId, exported manifestHash, remoteCommitSha, status, errorCode                                                                                              |
-| TransferJob                | import/export, userId, projectId?, input/output blob, status, validation report                                                                                                             |
-| IdempotencyRecord          | actor credential/session family, route/tool, key, payloadHash, status, result pointer, expiresAt                                                                                            |
-| AuditEvent                 | actor, credential ID, projectId?, action, targetId, requestId, outcome, timestamp                                                                                                           |
+| Сутність                 | Основні поля та призначення                                                                                                                                                                 |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| User                     | id integer auto-increment, normalizedEmail unique, passwordHash nullable (Google-only), googleSubject nullable unique, emailVerifiedAt, authVersion, timestamps                             |
+| WebSession               | userId, хеш випадкового session secret, authVersion, userAgent, expiresAt, revokedAt; серверна сесія                                                                                        |
+| IdentityChallenge        | userId, kind verify/reset, tokenHash, expiresAt, consumedAt                                                                                                                                 |
+| PersonalAccessToken      | userId, publicId, secretHash, name, scopes, expiresAt, revokedAt, lastUsedAt                                                                                                                |
+| CredentialProjectGrant   | PAT/OAuth grant → дозволені projectId; загальний доступ до всіх проєктів лише за явним вибором                                                                                              |
+| OAuthClient / OAuthGrant | client metadata, user, scopes, project grants, timestamps, revokedAt                                                                                                                        |
+| OAuth provider storage   | Codes, tokens, refresh families і consent через adapter бібліотеки; секрети не в довільних JSON-логах                                                                                       |
+| Project                  | id, ownerId, title, currentRevisionId, nextRevisionNumber, deletedAt                                                                                                                        |
+| FileIdentity             | id, projectId, createdAt; сталий ID логічного файла через перейменування                                                                                                                    |
+| Blob                     | id, tenant ownerId, storageKey, sha256, sizeBytes, mediaType, createdAt                                                                                                                     |
+| StagedUpload             | id, projectId, ownerId, blobId, filename, mediaType, expiresAt; повторно придатний reference                                                                                                |
+| ProjectSnapshot          | id, projectId, mainFileId, contextText, manifestHash, createdAt; незмінний стан вмісту                                                                                                      |
+| ProjectRevision          | id, projectId, number, parentRevisionId, snapshotId, actorId, channel, operation, summary, createdAt; прийнята версія                                                                       |
+| SnapshotFile             | snapshotId, fileId, normalizedPath, blobId, contentKind, mediaType; дерево файлів документа                                                                                                 |
+| MaterialVersion (P6)     | id, projectId, ownerId, blobId, filename, mediaType, sha256, sizeBytes; extraction status/chunks/parser/error/lease/attempts; перша версія також є сталим materialId                        |
+| SnapshotMaterial (P6)    | snapshotId, projectId, materialId, versionId, name; immutable reference на версію джерела                                                                                                   |
+| GitRevisionMapping       | revisionId unique, commitSha, parentSha, status pending/ready/failed, error, attempts                                                                                                       |
+| CompileJob               | id, projectId, snapshotId, revisionId?, proposalId?, candidateVersion?, inputManifestHash, compilerFingerprint, status, attempt, leaseToken, leaseUntil, timestamps, diagnostics, errorCode |
+| CompileArtifact          | compileJobId, blobId, kind pdf/log, expiresAt                                                                                                                                               |
+| ChangeProposal           | id, projectId, creatorId, channel, version, status, acceptedRevisionId?, createdAt, expiresAt; base/hash/summary/latestValidation читаються з candidate/validation                          |
+| ProposalCandidate        | proposalId, projectId, version, baseRevisionId, snapshotId, summary, operations; незмінна версія кандидата                                                                                  |
+| ProposalValidation       | id, proposalId, projectId, candidateVersion, snapshotId, compileJobId?, createdAt; status/hash обчислюються з job/snapshot                                                                  |
+| Annotation (P6)          | id, projectId, fileId, revisionId, sourceSha256, anchor, body, status, version, creatorId/channel; live коментар із обчисленою прив’язкою                                                   |
+| TemplateVersion (P7)     | id, ownerId, archiveBlobId, title, description, includeContext, createdAt; незалежний immutable portable snapshot                                                                           |
+| TemplateShare (P7)       | id, templateId, secretHash, expiresAt, revokedAt, createdAt; read/copy capability                                                                                                           |
+| GithubConnection (P8)    | ownerId PK, installation/user IDs, encrypted tokens, OAuth state/session/expiry, connected, version                                                                                         |
+| BackupTarget (P8)        | projectId PK, ownerId, repository/installation IDs, dedicated branch, includeContext, enabled, series version, start/last revision number, last commit SHA                                  |
+| BackupRun (P8)           | projectId, revisionId, targetVersion, pinned destination, status, attempts, parent/candidate SHA, lease, availableAt, errorCode; unique(projectId,targetVersion,revisionId)                 |
+| TransferJob              | import/export, userId, projectId?, input/output blob, status, validation report                                                                                                             |
+| IdempotencyRecord        | actor credential/session family, route/tool, key, payloadHash, status, result pointer, expiresAt                                                                                            |
+| AuditEvent               | actor, credential ID, projectId?, action, targetId, requestId, outcome, timestamp                                                                                                           |
 
 Candidate у proposal є ProjectSnapshot без номера прийнятої версії. Після редагування draft створюється новий snapshot; попередній не переписується. Прийняття створює ProjectRevision, що посилається на перевірений candidateSnapshotId.
 
@@ -131,3 +130,13 @@ Git refs — проєкція; вони не визначають currentRevisio
 - Видалення проєкту спочатку ставить tombstone й одразу блокує доступи/нові jobs. Worker перед публікацією результату повторно перевіряє tombstone.
 - Cleanup прибирає артефакти, Git repo, revisions і blobs після завершення/скасування jobs та перевірки всіх посилань, включно з незалежними шаблонами. Зовнішній GitHub backup не видаляється автоматично.
 - Історію та storage не можна чистити тільки за віком blobs: перевіряються посилання accepted revisions, candidates, templates, jobs і backup/export jobs. Backup retention описана у файлі 06.
+
+Реалізація P6 і ліміти: [20-context-and-annotations.md](20-context-and-annotations.md). Extraction зберігається разом із MaterialVersion; окремі identity/index таблиці не вводяться.
+
+P7: знімок шаблону зберігається одним tenant-owned ZIP Blob, без окремих TemplateFile/TemplateMaterial tables і залежності від джерельного проєкту; transfer staging виконується у пам’яті. Деталі: [21-templates-and-transfer.md](21-templates-and-transfer.md).
+
+P8 додає три backup tables. Editor sessions і буфери тимчасові, у пам’яті API; окремих таблиць LSP немає. CompileJob має третій взаємовиключний target — editor preview: revisionId/proposalId відсутні, натомість editorSessionId, editorCredentialId, editorExpiresAt, documentVersions. Preview використовує той самий immutable ProjectSnapshot і compile worker. Міграція `1795378913263-EditorAndGithubBackup` додає ці поля та оновлює target CHECK; rollback відмовляється видаляти вже наявні P8 дані. Контракт: [22-editor-and-github-backup.md](22-editor-and-github-backup.md).
+
+P9 не додає таблиць: GC працює з чинними FK/reference graphs, accepted history живих проєктів зберігається. Фізичне очищення можливе лише offline після SQL commit; [політика й команди](23-release-and-operations.md).
+
+Завершення P9: без counter/event tables, квоти рахуються з чинних owner references; міграція `1795408930820-StorageReferenceIndexes` додає 21 index для reference lookups/GC/cascades. [Деталі](24-quotas-catalog-and-events.md).

@@ -1,0 +1,78 @@
+/** Tiny stored ZIP builder, used only for adversarial parser fixtures. */
+export function zipFixture(entries: Record<string, string>): Buffer {
+  const records: Buffer[] = [];
+  const central: Buffer[] = [];
+  let offset = 0;
+  for (const [name, text] of Object.entries(entries)) {
+    const filename = Buffer.from(name),
+      bytes = Buffer.from(text);
+    let crc = 0xffffffff;
+    for (const byte of bytes) {
+      crc ^= byte;
+      for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+    }
+    crc = (crc ^ 0xffffffff) >>> 0;
+    const header = Buffer.alloc(30);
+    header.writeUInt32LE(0x04034b50);
+    header.writeUInt16LE(20, 4);
+    header.writeUInt32LE(crc, 14);
+    header.writeUInt32LE(bytes.length, 18);
+    header.writeUInt32LE(bytes.length, 22);
+    header.writeUInt16LE(filename.length, 26);
+    records.push(header, filename, bytes);
+    const c = Buffer.alloc(46);
+    c.writeUInt32LE(0x02014b50);
+    c.writeUInt16LE(20, 4);
+    c.writeUInt16LE(20, 6);
+    c.writeUInt32LE(crc, 16);
+    c.writeUInt32LE(bytes.length, 20);
+    c.writeUInt32LE(bytes.length, 24);
+    c.writeUInt16LE(filename.length, 28);
+    c.writeUInt32LE(offset, 42);
+    central.push(c, filename);
+    offset += header.length + filename.length + bytes.length;
+  }
+  const directory = Buffer.concat(central),
+    end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50);
+  end.writeUInt16LE(central.length / 2, 8);
+  end.writeUInt16LE(central.length / 2, 10);
+  end.writeUInt32LE(directory.length, 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...records, directory, end]);
+}
+export const workbookEntries = {
+  'xl/workbook.xml':
+    '<workbook xmlns:r="urn:rels"><sheets><sheet name="Budget" sheetId="1" r:id="rId1"/></sheets></workbook>',
+  'xl/_rels/workbook.xml.rels':
+    '<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>',
+  'xl/sharedStrings.xml': '<sst><si><t>Revenue</t></si></sst>',
+  'xl/worksheets/sheet1.xml':
+    '<worksheet><sheetData><row r="2"><c t="s"><v>0</v></c><c><f>1+1</f><v>2</v></c><c t="inlineStr"><is><t>Cached</t></is></c></row></sheetData></worksheet>',
+};
+export function pdfFixture(texts: string[]): Buffer {
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    `<< /Type /Pages /Kids [${texts.map((_, i) => `${4 + i * 2} 0 R`).join(' ')}] /Count ${texts.length} >>`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  ];
+  for (const [i, text] of texts.entries()) {
+    const content = text ? `BT /F1 12 Tf 20 100 Td (${text}) Tj ET` : '';
+    objects.push(
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + i * 2} 0 R >>`,
+      `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
+    );
+  }
+  let result = '%PDF-1.4\n';
+  const offsets = [0];
+  for (const [i, obj] of objects.entries()) {
+    offsets.push(Buffer.byteLength(result));
+    result += `${i + 1} 0 obj\n${obj}\nendobj\n`;
+  }
+  const xref = Buffer.byteLength(result);
+  result += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets
+    .slice(1)
+    .map((offset) => `${String(offset).padStart(10, '0')} 00000 n \n`)
+    .join('')}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(result);
+}

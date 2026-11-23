@@ -1,6 +1,6 @@
 import { typstDiagnostics } from './typst-diagnostics';
 
-it('maps only snapshot paths and redacts absolute host paths without guessing UTF-16 positions', () => {
+it('maps snapshot paths and scalar columns to UTF-16 points and redacts host paths', () => {
   const files = [{ fileId: 7, path: 'src/головний.typ', content: Buffer.from('Текст 😀') }];
   expect(
     typstDiagnostics(
@@ -13,7 +13,7 @@ it('maps only snapshot paths and redacts absolute host paths without guessing UT
       path: 'src/головний.typ',
       severity: 'error',
       message: 'cannot read "[private path]"',
-      range: null,
+      range: { start: { line: 0, character: 8 }, end: { line: 0, character: 8 } },
     },
     {
       fileId: null,
@@ -23,6 +23,20 @@ it('maps only snapshot paths and redacts absolute host paths without guessing UT
       range: null,
     },
     { fileId: null, path: null, severity: 'error', message: 'hidden', range: null },
+  ]);
+});
+
+it('handles emoji, CRLF and malformed or unknown coordinates without inventing spans', () => {
+  const files = [{ fileId: 1, path: 'main.typ', content: Buffer.from('а😀#bad\r\nдруга') }];
+  const diagnostics = typstDiagnostics(
+    'main.typ:1:4: error: bad\nmain.typ:2:2: error: second\nmain.typ:1:999: error: outside\nmain.typ:0:1: error: invalid',
+    files,
+  );
+  expect(diagnostics.map((d) => d.range)).toEqual([
+    { start: { line: 0, character: 4 }, end: { line: 0, character: 4 } },
+    { start: { line: 1, character: 1 }, end: { line: 1, character: 1 } },
+    null,
+    null,
   ]);
 });
 

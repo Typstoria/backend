@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { checkOwnerQuota, publishBlobs } from '../../files/infrastructure/owner-quota';
 import { requireScope } from '../../../common/actor/access-policy';
 import {
   ConflictException,
@@ -42,6 +44,9 @@ export class ProjectUploadsService {
     const metadata = await validateResourceFile(file);
     const content = file!.buffer;
     await this.checkQuota(this.database.manager, actor.userId, content.length);
+    await checkOwnerQuota(this.database.manager, actor.userId, [
+      { sha256: createHash('sha256').update(content).digest('hex'), sizeBytes: content.length },
+    ]);
     const stored = await this.storage.put(actor.userId, content);
     return this.database.transaction(async (manager) => {
       // Serialize quota increments across this owner's projects, without locking the user row.
@@ -50,13 +55,7 @@ export class ProjectUploadsService {
       ]);
       await this.projects.ownedProject(manager, actor, projectId, true);
       await this.checkQuota(manager, actor.userId, content.length);
-      await manager
-        .createQueryBuilder()
-        .insert()
-        .into(Blob)
-        .values({ ownerId: actor.userId, ...stored, mediaType: metadata.mediaType })
-        .orIgnore()
-        .execute();
+      await publishBlobs(manager, actor.userId, [{ ...stored, mediaType: metadata.mediaType }]);
       const blob = await manager.findOneByOrFail(Blob, {
         ownerId: actor.userId,
         sha256: stored.sha256,

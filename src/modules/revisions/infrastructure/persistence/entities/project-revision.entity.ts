@@ -1,4 +1,5 @@
 import {
+  Index,
   Check,
   Column,
   CreateDateColumn,
@@ -9,6 +10,8 @@ import {
 } from 'typeorm';
 
 @Entity({ name: 'project_revisions' })
+@Index('project_revisions_snapshot_idx', ['snapshotId'])
+@Index('project_revisions_parent_idx', ['parentRevisionId'])
 @Unique('project_revisions_project_number_key', ['projectId', 'number'])
 @Unique('project_revisions_id_project_key', ['id', 'projectId'])
 @Check('project_revisions_number_check', '"number" >= 1')

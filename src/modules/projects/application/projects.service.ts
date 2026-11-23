@@ -1,3 +1,5 @@
+import { reserveProject, writeInitialRevision } from '../infrastructure/create-project';
+import { readMaterials } from '../../context/material-draft';
 import {
   hasScope,
   requireProject,
@@ -10,12 +12,10 @@ import { DataSource, EntityManager, In, IsNull, LessThan } from 'typeorm';
 import type { UserActor } from '../../../common/actor/actor';
 import { BlobStorage } from '../../files/infrastructure/blob-storage';
 import { Blob } from '../../files/infrastructure/persistence/entities/blob.entity';
-import { FileIdentity } from '../../files/infrastructure/persistence/entities/file-identity.entity';
 import { ProjectSnapshot } from '../../revisions/infrastructure/persistence/entities/project-snapshot.entity';
 import { SnapshotFile } from '../../revisions/infrastructure/persistence/entities/snapshot-file.entity';
 import { ProjectRevision } from '../../revisions/infrastructure/persistence/entities/project-revision.entity';
 import { readSnapshotFiles } from '../infrastructure/persistence/read-snapshot-files';
-import { snapshotManifestHash } from '../../revisions/domain/snapshot-manifest';
 import { AuditEvent } from '../../audit/infrastructure/persistence/entities/audit-event.entity';
 import { Project } from '../infrastructure/persistence/entities/project.entity';
 import { IdempotencyRecord } from '../infrastructure/persistence/entities/idempotency-record.entity';
@@ -66,104 +66,32 @@ export class ProjectsService {
         return previous.result;
       }
 
-      // Publish the fixed, empty initial source before inserting any reference to its bytes.
-      // A rolled-back transaction can leave an unreferenced immutable object, never a partial project.
       const stored = await this.storage.put(actor.userId, Buffer.alloc(0));
-      await manager
-        .createQueryBuilder()
-        .insert()
-        .into(Blob)
-        .values({
-          ownerId: actor.userId,
-          ...stored,
-          mediaType: 'text/plain; charset=utf-8',
-        })
-        .orIgnore()
-        .execute();
-      const blob = await manager.findOneByOrFail(Blob, {
-        ownerId: actor.userId,
-        sha256: stored.sha256,
-      });
-
-      // Reserve the ID so current_revision_id is NOT NULL even during bootstrap.
-      // Deferred composite FKs validate the completed graph at commit.
-      const rows: Array<{ id: number }> = await manager.query(
-        "SELECT nextval(pg_get_serial_sequence('project_revisions', 'id'))::integer AS id",
-      );
-      const revisionId = rows[0]!.id;
-      const project = await manager.save(
-        Project,
-        manager.create(Project, {
-          ownerId: actor.userId,
-          title,
-          currentRevisionId: revisionId,
-        }),
-      );
-      const file = await manager.save(
-        FileIdentity,
-        manager.create(FileIdentity, { projectId: project.id }),
-      );
-      const manifestHash = snapshotManifestHash({
-        mainFileId: file.id,
-        contextText: '',
-        files: [
-          {
-            fileId: file.id,
-            path: 'main.typ',
-            contentKind: 'text',
-            sha256: blob.sha256,
-            sizeBytes: blob.sizeBytes,
-            mediaType: blob.mediaType,
-          },
-        ],
-      });
-      const snapshot = await manager.save(
-        ProjectSnapshot,
-        manager.create(ProjectSnapshot, {
-          projectId: project.id,
-          mainFileId: file.id,
+      const project = await reserveProject(manager, actor.userId, title);
+      const result = await writeInitialRevision(
+        manager,
+        actor,
+        project,
+        {
+          mainFileId: -1,
           contextText: '',
-          manifestHash,
-        }),
+          files: [
+            {
+              fileId: -1,
+              path: 'main.typ',
+              contentKind: 'text',
+              content: '',
+              blobId: null,
+              sha256: stored.sha256,
+              sizeBytes: 0,
+              mediaType: 'text/plain; charset=utf-8',
+            },
+          ],
+        },
+        new Map([[stored.sha256, stored]]),
+        'create',
+        'Created project',
       );
-      await manager.insert(SnapshotFile, {
-        snapshotId: snapshot.id,
-        projectId: project.id,
-        ownerId: actor.userId,
-        fileId: file.id,
-        normalizedPath: 'main.typ',
-        blobId: blob.id,
-        contentKind: 'text',
-        mediaType: 'text/plain; charset=utf-8',
-      });
-      // Explicit columns are required: TypeORM otherwise omits generated IDs on INSERT.
-      await manager
-        .createQueryBuilder()
-        .insert()
-        .into(ProjectRevision, [
-          'id',
-          'projectId',
-          'number',
-          'parentRevisionId',
-          'snapshotId',
-          'actorId',
-          'channel',
-          'operation',
-          'summary',
-        ])
-        .values({
-          id: revisionId,
-          projectId: project.id,
-          number: 1,
-          parentRevisionId: null,
-          snapshotId: snapshot.id,
-          actorId: actor.userId,
-          channel: actor.channel,
-          operation: 'create',
-          summary: 'Created project',
-        })
-        .execute();
-      await manager.insert(GitRevisionMapping, { revisionId, projectId: project.id });
       await manager.insert(AuditEvent, {
         projectId: project.id,
         actorId: actor.userId,
@@ -172,14 +100,6 @@ export class ProjectsService {
         action: 'project.created',
         requestId,
       });
-      const result: ProjectCreatedDto = {
-        projectId: project.id,
-        revisionId,
-        revisionNumber: 1,
-        mainFileId: file.id,
-        manifestHash,
-        historySyncStatus: 'pending',
-      };
       await manager.insert(IdempotencyRecord, {
         sessionId: actor.credentialId,
         operation: 'projects.create',
@@ -270,16 +190,13 @@ export class ProjectsService {
       id: revision.snapshotId,
       projectId,
     });
-    const files = await readSnapshotFiles(
-      this.database.manager,
-      projectId,
-      snapshot.id,
-      actor.userId,
-    );
-    const mapping = await this.database.manager.findOneBy(GitRevisionMapping, {
-      revisionId: revision.id,
-      projectId,
-    });
+    const [files, mapping, materials] = await Promise.all([
+      readSnapshotFiles(this.database.manager, projectId, snapshot.id, actor.userId),
+      this.database.manager.findOneBy(GitRevisionMapping, { revisionId: revision.id, projectId }),
+      hasScope(actor, 'context:read')
+        ? readMaterials(this.database.manager, projectId, snapshot.id)
+        : Promise.resolve([]),
+    ]);
     const tree = files.map((file) => ({
       fileId: file.fileId,
       path: file.path,
@@ -301,6 +218,7 @@ export class ProjectsService {
       },
       mainFileId: snapshot.mainFileId,
       contextText: hasScope(actor, 'context:read') ? snapshot.contextText : '',
+      materials,
       tree: hasScope(actor, 'documents:read') ? tree : [],
     };
   }

@@ -4,6 +4,7 @@ import type { UserActor } from '../../../common/actor/actor';
 import { AuditEvent } from '../../audit/infrastructure/persistence/entities/audit-event.entity';
 import type { ProjectSnapshot } from '../../revisions/infrastructure/persistence/entities/project-snapshot.entity';
 import { CompileJob } from './persistence/entities/compile-job.entity';
+import { OWNER_LIMITS } from '../../files/infrastructure/owner-quota';
 
 /** Lock before project rows, for both accepted-revision requests and candidate validation. */
 export async function lockCompileAdmission(manager: EntityManager): Promise<void> {
@@ -16,9 +17,21 @@ export async function queueCompilation(
   manager: EntityManager,
   actor: UserActor,
   snapshot: ProjectSnapshot,
-  target: { revisionId: number } | { proposalId: number; candidateVersion: number },
+  target:
+    | { revisionId: number }
+    | { proposalId: number; candidateVersion: number }
+    | { editorSessionId: string; editorExpiresAt: Date; documentVersions: Record<string, number> },
   requestId: string,
 ): Promise<CompileJob> {
+  if ((await manager.countBy(CompileJob, { ownerId: actor.userId })) >= OWNER_LIMITS.compilations)
+    throw new HttpException(
+      {
+        code: 'COMPILE_HISTORY_QUOTA',
+        message:
+          'Compilation history limit reached; run maintenance to clear expired terminal jobs',
+      },
+      429,
+    );
   const active = { status: In(['queued', 'running']) };
   if (
     (await manager.countBy(CompileJob, { ...active, ownerId: actor.userId })) >= 20 ||
@@ -39,6 +52,10 @@ export async function queueCompilation(
       revisionId: 'revisionId' in target ? target.revisionId : null,
       proposalId: 'proposalId' in target ? target.proposalId : null,
       candidateVersion: 'candidateVersion' in target ? target.candidateVersion : null,
+      editorSessionId: 'editorSessionId' in target ? target.editorSessionId : null,
+      editorCredentialId: 'editorSessionId' in target ? actor.credentialId : null,
+      editorExpiresAt: 'editorSessionId' in target ? target.editorExpiresAt : null,
+      documentVersions: 'editorSessionId' in target ? target.documentVersions : null,
       snapshotId: snapshot.id,
       inputManifestHash: snapshot.manifestHash,
       status: 'queued',

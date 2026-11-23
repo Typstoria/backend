@@ -26,7 +26,7 @@ Worker має окремий Nest graph і не потребує Mailjet або 
 
 Admission: до 20 queued/running jobs на owner і 200 глобально. Перевищення — 429. PDF доступний 7 днів; expiry ще не є фізичним GC.
 
-Diagnostics: до 100 повідомлень із безпечним message, file ID/path, severity та `range=null`. Точні UTF-16 ranges ще не реалізовані.
+Diagnostics: до 100 повідомлень із безпечним message, file ID/path, severity та UTF-16 point range (start=end). Unknown locations лишають range=null; CLI не надає end span. Українські літери, emoji, CRLF/BOM враховані; див. [доробки](24-quotas-catalog-and-events.md).
 
 ## Sandbox
 
@@ -36,7 +36,7 @@ Diagnostics: до 100 повідомлень із безпечним message, fi
 - Read-only input/runtime, окремий output і tmpfs; без host home, секретів та мережі.
 - До 25 MiB PDF та 256 KiB stdout/stderr; timeout/abort зупиняє cgroup.
 - Новий workspace для кожної спроби; контекст не потрапляє у filesystem компілятора.
-- Embedded/project fonts, порожній контрольований package catalog; runtime downloads відсутні.
+- Embedded/project fonts і sealed package/font catalog через TYPST_CATALOG_PATH; runtime downloads відсутні. Catalog SHA входить у compilerFingerprint.
 - Немає fallback на незахищений запуск CLI.
 
 Fingerprint враховує executable і runner policy. Production provisioning має відтворити ці гарантії.

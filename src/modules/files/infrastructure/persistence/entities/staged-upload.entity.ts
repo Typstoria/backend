@@ -8,6 +8,7 @@ import {
 } from 'typeorm';
 
 @Entity({ name: 'staged_uploads' })
+@Index('staged_uploads_blob_idx', ['blobId'])
 @Index('staged_uploads_owner_expiry_idx', ['ownerId', 'expiresAt'])
 @ForeignKey('Project', ['projectId', 'ownerId'], ['id', 'ownerId'], {
   name: 'staged_uploads_project_fkey',

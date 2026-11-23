@@ -1,3 +1,4 @@
+import { ThrottlerStorage, type ThrottlerStorageService } from '@nestjs/throttler';
 import 'dotenv/config';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -159,6 +160,7 @@ describe('P5 MCP and OAuth integration', () => {
     processor = app.get(CompileProcessor);
   });
   beforeEach(async () => {
+    app.get<ThrottlerStorageService>(ThrottlerStorage).onApplicationShutdown();
     clients = [];
     accounts = [];
     compile.mockReset().mockResolvedValue({
@@ -261,6 +263,11 @@ describe('P5 MCP and OAuth integration', () => {
     const client = await connect(token.token);
     const names = (await client.listTools()).tools.map((tool) => tool.name);
     expect(names).toContain('create_proposal');
+    expect(names).toContain('get_compiler_catalog');
+    const catalog = await call(client, 'get_compiler_catalog', {});
+    expect(catalog.isError).not.toBe(true);
+    expect(catalog.structuredContent).toHaveProperty('sha256');
+
     expect(names).not.toEqual(expect.arrayContaining(['accept_proposal']));
     expect(
       (await call(client, 'read_file', { ...rev(), fileId: project.mainFileId })).structuredContent,
@@ -680,5 +687,121 @@ describe('P5 MCP and OAuth integration', () => {
       .expect(204);
     await expect(client.listTools()).rejects.toThrow();
     expect((await flow.refresh(tokens.refresh_token)).status).toBe(400);
+  });
+  it('stages context materials and proposes annotations through the real SDK, requiring web acceptance and scopes', async () => {
+    const saved = await http()
+      .post(`/api/projects/${project.projectId}/changes`)
+      .set('authorization', auth(web))
+      .set('Idempotency-Key', randomUUID())
+      .send({
+        baseRevisionId: project.revisionId,
+        operations: [{ type: 'updateText', fileId: project.mainFileId, content: 'hello world' }],
+      })
+      .expect(201);
+    project = { ...project, ...saved.body };
+    const token = await pat();
+    const client = await connect(token.token);
+    const uploaded = await call(client, 'stage_material', {
+      ...p(),
+      filename: 'research.txt',
+      base64: Buffer.from('reference notes').toString('base64'),
+    });
+    expect(uploaded.isError).not.toBe(true);
+    const versionId = (uploaded.structuredContent as { versionId: number }).versionId;
+    const anchor = {
+      fileId: project.mainFileId,
+      start: 0,
+      end: 5,
+      quote: 'hello',
+      prefix: '',
+      suffix: ' world',
+    };
+    const draft = await call(client, 'create_proposal', {
+      ...p(),
+      baseRevisionId: project.revisionId,
+      operations: [
+        { type: 'attachMaterial', versionId },
+        { type: 'createAnnotation', anchor, body: 'Verify introduction' },
+      ],
+    });
+    expect(draft.isError).not.toBe(true);
+    const proposal = draft.structuredContent as {
+      id: number;
+      version: number;
+      candidateManifestHash: string;
+    };
+    expect((await call(client, 'list_materials', rev())).structuredContent).toMatchObject({
+      items: [],
+    });
+    expect((await call(client, 'list_annotations', rev())).structuredContent).toMatchObject({
+      items: [],
+    });
+    const checked = await call(client, 'validate_proposal', {
+      ...p(),
+      proposalId: proposal.id,
+      expectedProposalVersion: proposal.version,
+    });
+    expect(checked.structuredContent).toMatchObject({ status: 'not_required' });
+    const accepted = await http()
+      .post(`/api/projects/${project.projectId}/proposals/${proposal.id}/accept`)
+      .set('authorization', auth(web))
+      .set('Idempotency-Key', randomUUID())
+      .send({
+        expectedProposalVersion: proposal.version,
+        baseRevisionId: project.revisionId,
+        candidateManifestHash: proposal.candidateManifestHash,
+        validationId: (checked.structuredContent as { id: number }).id,
+      })
+      .expect(201);
+    project = { ...project, ...accepted.body };
+    expect((await call(client, 'list_materials', rev())).structuredContent).toMatchObject({
+      items: [{ materialId: versionId, versionId }],
+    });
+    expect(
+      (await call(client, 'read_material', { ...rev(), materialId: versionId })).structuredContent,
+    ).toMatchObject({ versionId, status: 'pending', chunks: [] });
+    expect((await call(client, 'list_annotations', rev())).structuredContent).toMatchObject({
+      items: [
+        {
+          channel: 'mcp',
+          body: 'Verify introduction',
+          position: { state: 'attached', start: 0, end: 5 },
+        },
+      ],
+    });
+    const restricted = await connect(
+      (await pat(['changes:propose', 'changes:read', 'documents:read'])).token,
+    );
+    const names = (await restricted.listTools()).tools.map((t) => t.name);
+    expect(names).not.toContain('list_materials');
+    expect(names).not.toContain('list_annotations');
+    expect(names).not.toContain('stage_material');
+    expect(
+      (
+        await call(restricted, 'create_proposal', {
+          ...p(),
+          baseRevisionId: project.revisionId,
+          operations: [{ type: 'attachMaterial', versionId }],
+        })
+      ).isError,
+    ).toBe(true);
+    expect(
+      (
+        await call(restricted, 'create_proposal', {
+          ...p(),
+          baseRevisionId: project.revisionId,
+          operations: [{ type: 'createAnnotation', anchor, body: 'Hidden' }],
+        })
+      ).isError,
+    ).toBe(true);
+    expect(
+      (
+        await call(restricted, 'get_proposal', {
+          ...p(),
+          proposalId: proposal.id,
+          includeDiff: true,
+        })
+      ).isError,
+    ).toBe(true);
   });
 });

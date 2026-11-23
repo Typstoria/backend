@@ -1,3 +1,4 @@
+import { readMaterials } from '../../context/material-draft';
 import { requireScope } from '../../../common/actor/access-policy';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { createTwoFilesPatch } from 'diff';
@@ -57,14 +58,18 @@ export class RevisionDiffService {
     projectId: number,
     fromSnapshotId: number,
     toSnapshotId: number,
-  ): Promise<Pick<RevisionDiffDto, 'files' | 'context' | 'entrypoint'>> {
+  ): Promise<Pick<RevisionDiffDto, 'files' | 'context' | 'entrypoint' | 'materials'>> {
     requireScope(actor, 'documents:read', 'context:read');
     await this.projects.ownedProject(this.database.manager, actor, projectId);
     const load = async (id: number) => {
       const snapshot = await this.database.manager.findOneBy(ProjectSnapshot, { id, projectId });
       if (!snapshot) throw new NotFoundException('Snapshot not found');
       const files = await readSnapshotFiles(this.database.manager, projectId, id, actor.userId);
-      return { snapshot, files };
+      return {
+        snapshot,
+        files,
+        materials: await readMaterials(this.database.manager, projectId, id),
+      };
     };
     const [before, after] = await Promise.all([load(fromSnapshotId), load(toSnapshotId)]);
     const oldFiles = new Map(before.files.map((file) => [file.fileId, file]));
@@ -192,7 +197,26 @@ export class RevisionDiffService {
           ),
         );
     }
+    const oldMaterials = new Map(before.materials.map((m) => [m.materialId, m]));
+    const newMaterials = new Map(after.materials.map((m) => [m.materialId, m]));
+    const materials: RevisionDiffDto['materials'] = [];
+    for (const materialId of new Set([...oldMaterials.keys(), ...newMaterials.keys()])) {
+      const a = oldMaterials.get(materialId),
+        b = newMaterials.get(materialId);
+      const change = !a
+        ? 'added'
+        : !b
+          ? 'deleted'
+          : a.versionId !== b.versionId
+            ? 'replaced'
+            : a.name !== b.name
+              ? 'renamed'
+              : null;
+      if (change) materials.push({ materialId, change, before: a ?? null, after: b ?? null });
+    }
+    materials.sort((a, b) => a.materialId - b.materialId);
     return {
+      materials,
       files: changes.map((change) => change.result),
       context,
       entrypoint: {

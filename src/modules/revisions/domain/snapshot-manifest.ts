@@ -1,3 +1,4 @@
+import type { DraftMaterial } from '../../context/material-draft';
 import { createHash } from 'node:crypto';
 
 interface ManifestFile {
@@ -14,6 +15,7 @@ export function serializeSnapshotManifest(input: {
   mainFileId: number;
   contextText: string;
   files: readonly ManifestFile[];
+  materials?: readonly DraftMaterial[];
 }): string {
   const files = [...input.files]
     .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
@@ -30,7 +32,16 @@ export function serializeSnapshotManifest(input: {
     mainFileId: input.mainFileId,
     contextText: input.contextText,
     files,
-    materials: [],
+    materials: [...(input.materials ?? [])]
+      .sort((a, b) => a.materialId - b.materialId)
+      .map(({ materialId, versionId, name, sha256, sizeBytes, mediaType }) => ({
+        materialId,
+        versionId,
+        name,
+        sha256,
+        sizeBytes,
+        mediaType,
+      })),
   };
   return JSON.stringify(manifest);
 }

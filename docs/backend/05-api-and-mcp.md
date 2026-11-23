@@ -8,7 +8,7 @@
 - У концептуальних прикладах нижче сутності іноді позначені зрозумілими підписами; реальний API приймає та повертає їхні числові ID.
 - Ліміти body, рядків, pagination і типів перевіряються DTO/schema до application service.
 - Mutation основного документа вимагає `baseRevisionId`; proposal — також expectedProposalVersion. Зміна title має last-write-wins; анотації — expectedAnnotationVersion.
-- Для create, save batch, accept, restore, import/export і backup використовується `Idempotency-Key`. У MCP відповідний аргумент `idempotencyKey`. Ключ обмежений actor/credential, операцією та payload hash; повтор з іншим payload → `409 IDEMPOTENCY_CONFLICT`.
+- Для create, save batch, accept, restore, import/copy і backup використовується `Idempotency-Key`. У MCP відповідний аргумент `idempotencyKey`. Ключ обмежений actor/credential, операцією та payload hash; повтор з іншим payload → `409 IDEMPOTENCY_CONFLICT`.
 - Перевірка idempotency виконується перед повторною перевіркою baseRevision, але після перевірки чинності actor й доступу. Повтор успішної операції не маскує відкликані credentials.
 - Списки мають cursor pagination, default 20/max 100. Пошук і читання тексту підтримують обмежені chunks.
 - Приватний чужий або видалений ресурс → 404 без розкриття існування. Немає автентифікації → 401; недостатньо scope до власного ресурсу → 403.
@@ -47,9 +47,9 @@
 | History          | `GET /projects/:p/revisions`, `GET /projects/:p/revisions/:r`, `/diff?against=…`, `POST /projects/:p/restore`                                                 |
 | Proposals        | `GET/POST /projects/:p/proposals`, `GET/PATCH /projects/:p/proposals/:s`, `POST …/:s/validate`, `/accept`, `/reject`, `/rebase`                               |
 | Annotations      | `GET/POST /projects/:p/annotations`, `PATCH/DELETE /projects/:p/annotations/:id`                                                                              |
-| Templates        | `GET /templates`, `GET /templates/:id/versions/:v`, `POST /projects/:p/template-versions`, `POST /templates/:id/copies`                                       |
-| Share links      | `POST /templates/:id/versions/:v/shares`, `DELETE /template-shares/:id`, `GET /shared/templates/:token`, `POST …/:token/copies`                               |
-| Transfer         | `POST /imports`, `GET /transfers/:job`, `POST /projects/:p/exports`, `GET /transfers/:job/download`                                                           |
+| Templates        | `GET /templates/system`, `GET /templates`, `GET /templates/:id`, `POST /projects/:p/template-versions`, `POST /templates/:id/copy`                            |
+| Share links      | `POST /templates/:id/shares`, `DELETE /templates/:id/shares/:shareId`, `GET /template-shares/preview`, `POST /template-shares/copy` (X-Template-Share header) |
+| Transfer         | `POST /projects/import` (ZIP multipart), `GET /projects/:p/export?profile=document                                                                            | project&revisionId=…` |
 | GitHub           | `GET /integrations/github/install-url`, callback, `GET/DELETE /integrations/github`, `GET/PUT /projects/:p/backup`, `POST …/backup/runs`, `GET …/backup/runs` |
 | Editor           | `POST /projects/:p/editor-sessions`, `DELETE /editor-sessions/:id`, authenticated LSP WebSocket, `GET /projects/:p/outline?revisionId=…`                      |
 | Events           | `GET /projects/:p/events` — браузерний SSE, події без повного тексту документів                                                                               |
@@ -168,8 +168,14 @@ OAuth: Authorization Code + PKCE S256, consent із назвою клієнта,
 ## 7. Контракт із фронтендом
 
 - Після успішного save клієнт оновлює baseRevisionId. `saved`, `compiling`, `compiled`, `compile failed`, `preview stale` — різні стани.
-- SSE події: `revision.created`, `proposal.updated`, `compile.finished`, `material.extracted`, `backup.updated`, `annotation.updated`. Дані містять IDs/версії, без source text і credentials.
+- SSE використовує спільний `project.changed` hint для revisions/proposals/compilation/materials/backup/annotations. Дані містять projectId/revisionId і reset flag, без source text та credentials; клієнт перечитує REST state/status. Контракт і bounded replay — у файлі 24.
 - SSE має event ID і обмежений replay; після розриву/пропуску клієнт робить GET state. SSE не є джерелом істини.
 - Читання проєкту через MCP стає видимим у вебі після того самого commit lifecycle. До прийняття ШІ-зміни відображаються тільки в review.
 - LSP WebSocket перевіряє session/Origin/project, обмежує розмір і частоту; raw internal URI Tinymist не повертаються клієнту.
 - Вибір шаблону, upload/import, acceptance із compile error та склад backup потребують frontend-екранів, але бекенд надає готові metadata/status/error contracts.
+
+Реалізовані P7-контракти, capability headers та manifest profile: [21-templates-and-transfer.md](21-templates-and-transfer.md).
+
+Реалізовані P8 endpoints: `POST /api/projects/:projectId/editor-sessions`, `GET /api/projects/:projectId/outline`, `GET/DELETE /api/editor-sessions/:sessionId`, `POST .../ticket`, `PATCH .../files/:fileId`, `POST .../query`, `POST .../previews`, `GET .../previews/:jobId[/pdf]`, WS `.../lsp`. MCP додає readonly `get_outline` із docs:read. GitHub: `GET /api/integrations/github[/install-url|/repositories]`, `POST .../connect`, `DELETE /api/integrations/github`, підписаний `POST .../webhook`; `GET/PUT/DELETE /api/projects/:projectId/backup`, `GET .../contents`, `POST/GET .../runs`, `GET .../runs/:runId`, `POST .../runs/:runId/retry`. [Сценарії тестування й payloads](22-editor-and-github-backup.md).
+
+Завершальні API: `GET /api/storage/usage`, `GET /api/compiler/catalog`, `GET /api/projects/:projectId/events` (SSE з Bearer header і bounded Last-Event-ID replay). MCP додає readonly `get_compiler_catalog` (compile:read). [Ліміти й клієнтський контракт](24-quotas-catalog-and-events.md).

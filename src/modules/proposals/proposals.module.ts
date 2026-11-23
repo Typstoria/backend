@@ -1,3 +1,4 @@
+import { AnnotationsModule } from '../annotations/annotations.module';
 import { Module } from '@nestjs/common';
 import { FilesModule } from '../files/files.module';
 import { ProjectsModule } from '../projects/projects.module';
@@ -6,7 +7,7 @@ import { ProposalsService } from './application/proposals.service';
 import { ProposalsController } from './http/proposals.controller';
 
 @Module({
-  imports: [FilesModule, ProjectsModule, HistoryModule],
+  imports: [AnnotationsModule, FilesModule, ProjectsModule, HistoryModule],
   providers: [ProposalsService],
   controllers: [ProposalsController],
   exports: [ProposalsService],

@@ -1,3 +1,4 @@
+import { MaterialMetadataDto } from '../../context/material-metadata.dto';
 import { Transform } from 'class-transformer';
 import { IsInt, IsOptional, IsString, Length, Matches, Max, Min } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
@@ -134,6 +135,7 @@ export class ProjectStateDto {
   mainFileId!: number;
 
   contextText!: string;
+  materials!: MaterialMetadataDto[];
   tree!: ProjectFileDto[];
 }
 

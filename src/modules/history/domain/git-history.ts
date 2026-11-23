@@ -1,3 +1,4 @@
+import type { DraftMaterial } from '../../context/material-draft';
 import type { DraftFile } from '../../projects/domain/text-changes';
 import type { ProjectRevision } from '../../revisions/infrastructure/persistence/entities/project-revision.entity';
 
@@ -15,6 +16,7 @@ export interface GitRevisionInput {
   contextText: string;
   manifestHash: string;
   files: (DraftFile & { bytes: Buffer })[];
+  materials?: (DraftMaterial & { bytes: Buffer })[];
   parentSha: string | null;
   latest: boolean;
   expectedCommitSha?: string | null;

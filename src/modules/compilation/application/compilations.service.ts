@@ -59,6 +59,7 @@ export class CompilationsService {
       ownerId: actor.userId,
     });
     if (!job) throw new NotFoundException('Compilation not found');
+    this.editorAccess(actor, job);
     if (job.proposalId !== null) requireScope(actor, 'changes:read');
     return this.dto(job, project.currentRevisionId);
   }
@@ -77,6 +78,7 @@ export class CompilationsService {
       })
       .getOne();
     if (!job) throw new NotFoundException('Compilation not found');
+    this.editorAccess(actor, job);
     if (job.proposalId !== null) requireScope(actor, 'changes:read');
     if (!this.available(job) || !job.artifactBlobId)
       throw new ConflictException({
@@ -95,6 +97,17 @@ export class CompilationsService {
     return this.storage.read(actor.userId, blob);
   }
 
+  private editorAccess(actor: UserActor, job: CompileJob) {
+    if (
+      job.editorSessionId !== null &&
+      (actor.channel !== 'web' ||
+        job.editorCredentialId !== actor.credentialId ||
+        !job.editorExpiresAt ||
+        job.editorExpiresAt.getTime() <= Date.now())
+    )
+      throw new NotFoundException('Compilation not found');
+  }
+
   private available(job: CompileJob): boolean {
     return (
       job.status === 'succeeded' &&
@@ -108,6 +121,9 @@ export class CompilationsService {
       id: job.id,
       projectId: job.projectId,
       revisionId: job.revisionId,
+      ...(job.editorSessionId !== null
+        ? { editorSessionId: job.editorSessionId, documentVersions: job.documentVersions }
+        : {}),
       proposalId: job.proposalId,
       candidateVersion: job.candidateVersion,
       candidateSnapshotId: job.proposalId === null ? null : job.snapshotId,

@@ -1,0 +1,72 @@
+# P8: редактор і GitHub backup
+
+Реалізовано backend: тимчасові Tinymist workspaces, REST/WS proxy, outline, preview незбереженого тексту та одностороннє копіювання прийнятих ревізій у GitHub. Реальний GitHub App/репозиторій поки не підключено за рішенням власника проєкту. Frontend редактора й обробник OAuth callback залишаються окремою роботою.
+
+## Редактор: короткий сценарій у Swagger
+
+Потрібні підтверджений користувач, web Bearer token, проєкт і `TINYMIST_BINARY_PATH`. API запускає Tinymist сам; окремого LSP worker немає.
+
+1. `POST /api/projects/{projectId}/editor-sessions` з `{}` або `{ "revisionId": 11 }`. У відповіді збережіть `id`, `mainFileId`, `files[].documentVersion`. Це копія конкретної прийнятої ревізії; початкова версія кожного текстового буфера — `1`.
+2. `PATCH /api/editor-sessions/{id}/files/{mainFileId}` з `{ "expectedDocumentVersion": 1, "content": "= Новий заголовок\nТекст чернетки" }`. У відповіді буде `documentVersion: 2`. Повтор зі старою версією дає `409`.
+3. `POST /api/editor-sessions/{id}/query` з `{ "fileId": 5, "documentVersion": 2, "method": "outline" }`, підставивши свій fileId. Так само доступні `diagnostics`, `formatting`, `completion`, `hover`, `definition`. Для останніх трьох додайте `position: { "line": 0, "character": 3 }`; координати починаються з нуля, character рахується в UTF-16. Formatting повертає edits, які клієнт застосовує окремо.
+4. `POST /api/editor-sessions/{id}/previews` без body → `202` з job `id`. Compile worker має працювати. Опитуйте `GET /api/editor-sessions/{id}/previews/{jobId}` до `succeeded`, потім скачайте `/pdf`. `isCurrentDraft: false` означає, що після постановки preview текст уже змінився.
+5. Щоб зберегти результат, виконайте звичайний `POST /api/projects/{projectId}/changes` із `baseRevisionId` і `updateText`. PATCH буфера і preview **не створюють прийнятої ревізії**. Після save/зміни дерева відкрийте workspace на новій ревізії.
+6. `DELETE /api/editor-sessions/{id}` завершує процес, видаляє workspace і закриває доступ до його preview.
+
+Сесія прив’язана до конкретного web token. Інший token того самого користувача не відкриває її. PAT/OAuth MCP не можуть створювати чернетки. `GET /api/projects/{projectId}/outline?revisionId=11` читає прийнятий source outline без довготривалої editor session; те саме доступне MCP tool `get_outline` з `docs:read`.
+
+## WebSocket для frontend
+
+`webSocketPath` із create веде на `/api/editor-sessions/{id}/lsp`. Browser передає два subprotocols: `typstoria.editor.v1` і `ticket.<ticket>`. Ticket одноразовий, чинний 30 секунд; новий видає `POST /api/editor-sessions/{id}/ticket`. Bearer у URL не передається. Origin має точно відповідати дозволеному frontend origin. Від’єднання WebSocket закриває workspace; для нового з’єднання створюється нова session.
+
+Використовуйте лише `files[].uri`, наприклад `typstoria://editor/<uuid>/files/5`. Фізичні шляхи host і внутрішні file URIs не публікуються. Proxy підтримує initialize/initialized, didOpen/didChange/didClose, completion, hover, definition, formatting і documentSymbol. Зміни — full text; didChange.version має дорівнювати попередній версії + 1. Довільні executeCommand, workspace configuration та читання зовнішніх URI заблоковані. JSON-RPC помилки повертаються в `error`, REST — через звичайний envelope API.
+
+Кожне редагування змінює внутрішнє покоління всього workspace. Старі query results і diagnostics не видаються як поточні; запит до застарілої версії повертає `409`. Оскільки Tinymist може надсилати diagnostics без version, backend після короткого debounce перезапускає engine на фіксованій копії поточних буферів. До отримання актуальних diagnostics відповідь містить `pending: true`.
+
+Ліміти: 2 сесії на власника, 4 на API process, 10 хвилин без активності, максимум 1 година. Tinymist працює без мережі у Bubblewrap/systemd cgroup: 512 MiB RAM, 32 tasks, обмежений runtime; project source доступний лише в ізольованій копії. Контекстні матеріали не потрапляють до LSP. Максимальний WS message — 8 MiB, native reply — 2 MiB, до 16 native requests одночасно. Preview проходить через спільну обмежену compile queue, по одному pending preview на session; доступ до PDF діє до 10 хвилин і припиняється при закритті session. Accepted PDF залишається окремим результатом компіляції прийнятої ревізії.
+
+Workspaces живуть у пам’яті API: рестарт вимагає нового create. Для кількох API instances потрібна маршрутизація editor session на той самий instance. Linux prerequisites — `systemd --user`, `bwrap`, `prlimit`, Tinymist; для preview також Typst і compile worker.
+
+## GitHub: конфігурація без обов’язкового підключення
+
+Якщо налаштування GitHub порожні, API стартує, `GET /api/integrations/github` повертає `configured: false`, а backup worker не робить зовнішніх запитів. Для майбутнього реального підключення потрібні всі змінні з `.env.example`: `GITHUB_APP_ID`, `GITHUB_APP_SLUG`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GITHUB_APP_PRIVATE_KEY_PATH`, `GITHUB_TOKEN_ENCRYPTION_KEY`, `GITHUB_WEBHOOK_SECRET`.
+
+App потребує repository Contents: read/write і Metadata: read; користувач також повинен мати push-доступ до обраного repo. Використовується GitHub App з user authorization; сервер доводить доступ користувача до installation і перевіряє, що installation належить саме цьому App. Потрібен ініціалізований репозиторій; повністю порожній repo GitHub може відхилити через Git API.
+
+PEM тримайте поза uploaded source і каталогами, доступними sandbox (наприклад `.local/secrets/github-app.pem`, mode 600). Encryption key — 32 випадкові байти в base64url. User/refresh tokens зберігаються AES-256-GCM encrypted і не повертаються API. Installation token короткочасний і обмежений одним repository. Webhook secret — щонайменше 32 символи; URL `/api/integrations/github/webhook`, підпис `X-Hub-Signature-256` перевіряється над точними raw JSON bytes.
+
+## GitHub: основні запити після налаштування App
+
+1. `GET /api/integrations/github/install-url` видає `installUrl`, `authorizeUrl`, одноразовий `state` на 10 хвилин. Frontend проводить installation/authorization і передає callback-параметри через `POST /api/integrations/github/connect`: `{ "code": "...", "state": "...", "installationId": "12345678" }`. State прив’язаний до того самого web token; installationId і repositoryId — **десяткові рядки**, на відміну від внутрішніх integer IDs.
+2. `GET /api/integrations/github/repositories` дає доступні репозиторії. `GET /api/projects/{projectId}/backup/contents?includeContext=false` показує склад перед публікацією.
+3. `PUT /api/projects/{projectId}/backup`:
+
+   ```json
+   {
+     "repositoryId": "12345678",
+     "branch": "typstoria/my-document",
+     "includeContext": false,
+     "acknowledgePublicRepository": false,
+     "enabled": true
+   }
+   ```
+
+   Branch має бути новою, з prefix `typstoria/`; наявну remote branch backend не привласнює. Для public repo потрібне явне `acknowledgePublicRepository: true`. При повторному налаштуванні передайте `expectedVersion` із поточного target. Зміна repo/branch починає нову серію; зміна includeContext також потребує нової branch, бо вже опублікована історія залишається в GitHub. Version позначає серію, а enabled toggle не створює нової серії.
+
+4. Запустіть `npm run worker:backup:dev` (production — `npm run worker:backup`). Worker сам знаходить прийняті ревізії, починаючи з поточної на момент створення серії. Для явного запуску — `POST /api/projects/{projectId}/backup/runs` з `{}` або `{ "revisionId": 12 }`. Повтор повертає ту саму задачу. `GET .../runs/{runId}` показує status, commitSha/commitUrl або errorCode.
+5. При `conflict` backend зупиняє цю серію й не перезаписує чужий commit. Відновіть очікувану remote head або налаштуйте нову branch; після усунення причини можна викликати `POST .../runs/{runId}/retry`. Retry не дозволяє force-push. Failed/conflicted рання ревізія блокує пізніші в тій самій серії.
+6. `DELETE /api/projects/{projectId}/backup` вимикає наступні записи. `DELETE /api/integrations/github` від’єднує весь App account локально, очищає tokens і вимикає targets. Remote commits зберігаються.
+
+## Склад snapshot та надійність backup
+
+Кожний backup — повне portable дерево прийнятої ревізії у форматі P7: manifest, source/resources; context text і materials додаються лише з `includeContext: true`. Drafts, proposals, annotations, account secrets і внутрішня історія не експортуються. `.github/` paths відхиляються. Спільний transfer limit — 64 MiB. Binary blobs передаються через Git Data API; незмінені blobs повторно не завантажуються.
+
+Remote branch оновлюється атомарним GraphQL `updateRefs` із `beforeOid` і `force: false`; перший commit має незалежну історію, наступні — одного попередника з цієї серії. Збережений candidate commit SHA дозволяє відновити результат, якщо remote прийняв commit, а відповідь загубилася. Репозиторій не clone/pull-иться і не використовується як джерело прийнятих локальних змін.
+
+Черга у PostgreSQL: до 200 pending runs загалом, 20 на власника; до 2 running загалом і 1 на проєкт. Worker має lease 180 секунд, execution timeout 120 секунд, до 3 автоматичних спроб для тимчасових помилок. Перед публікацією повторно перевіряються lease, target, власник, GitHub connection, права й privacy repo. Відкликання OAuth, видалення/suspend installation та вилучення repo з installation вимикають backup. Пізня OAuth/refresh відповідь не відновлює скасоване підключення.
+
+## Перевірки та межі готовності
+
+Unit tests перевіряють encryption/tamper, branch/ID policy, Git object hashes, App JWT і атомарний push. PostgreSQL integration tests покривають editor ownership/CAS, WebSocket tickets/Origin/revocation, stale responses/diagnostics, draft preview та реальний Tinymist; GitHub — контрольований HTTP transport із перевіркою OAuth state, installation proof, snapshots/context, binary reuse, remote conflict, втраченої відповіді, stale lease, disconnect race і webhook HMAC. Це не замінює майбутню перевірку реального App і репозиторію; її відкладено за запитом користувача.
+
+P9 включає retention/GC, навантаження й failure drills, deployment і frontend integration. Поточні ephemeral editor folders та недоступні preview blobs потребують того самого загального GC, що й інші storage artifacts.
