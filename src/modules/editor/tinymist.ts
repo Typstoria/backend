@@ -1,8 +1,5 @@
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
-import { access } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
 import { ServiceUnavailableException } from '@nestjs/common';
+import type { RunningTinymist, TinymistRuntime } from './tinymist-runtime';
 
 export type LspMessage = {
   jsonrpc?: string;
@@ -16,7 +13,7 @@ const unavailable = () =>
   new ServiceUnavailableException({
     code: 'EDITOR_UNAVAILABLE',
     message:
-      'The isolated language server is unavailable. Check Tinymist and Linux sandbox prerequisites.',
+      'The isolated language server is unavailable. The editor runtime could not start or respond.',
   });
 
 /** One process and one bounded stdio stream per workspace; user JSON never controls process arguments. */
@@ -27,133 +24,36 @@ export class Tinymist {
     number,
     { resolve: (result: unknown) => void; reject: (error: Error) => void; timer: NodeJS.Timeout }
   >();
-  private readonly process: ChildProcessWithoutNullStreams;
-  private readonly unit = `typstoria-editor-${randomUUID()}`;
-  private readonly env: NodeJS.ProcessEnv;
   private stopped = false;
+  private cleanup?: void | Promise<void>;
   onNotification?: (message: LspMessage) => void;
   onExit?: () => void;
-  private constructor(binary: string, workspace: string, catalog: string) {
-    const uid = process.getuid?.(),
-      gid = process.getgid?.();
-    if (!uid || gid === undefined) throw unavailable();
-    const runtime = `/run/user/${uid}`;
-    this.env = {
-      PATH: '/usr/bin:/bin',
-      LANG: 'C.UTF-8',
-      XDG_RUNTIME_DIR: runtime,
-      DBUS_SESSION_BUS_ADDRESS: `unix:path=${runtime}/bus`,
-    };
-    this.process = spawn(
-      '/usr/bin/systemd-run',
-      [
-        '--user',
-        '--wait',
-        '--pipe',
-        '--collect',
-        `--unit=${this.unit}`,
-        '-p',
-        'MemoryMax=536870912',
-        '-p',
-        'MemorySwapMax=0',
-        '-p',
-        'CPUQuota=100%',
-        '-p',
-        'TasksMax=32',
-        '-p',
-        'RuntimeMaxSec=3600',
-        '-p',
-        'KillMode=control-group',
-        '-p',
-        'NoNewPrivileges=yes',
-        '-p',
-        'RestrictSUIDSGID=yes',
-        '-p',
-        'LockPersonality=yes',
-        '--',
-        '/usr/bin/prlimit',
-        '--core=0',
-        '--nofile=128',
-        '--fsize=1048576',
-        '--',
-        '/usr/bin/bwrap',
-        '--unshare-all',
-        '--die-with-parent',
-        '--new-session',
-        '--cap-drop',
-        'ALL',
-        '--uid',
-        String(uid),
-        '--gid',
-        String(gid),
-        '--clearenv',
-        '--setenv',
-        'HOME',
-        '/tmp',
-        '--setenv',
-        'LANG',
-        'C.UTF-8',
-        '--ro-bind',
-        '/usr',
-        '/usr',
-        '--ro-bind',
-        '/lib',
-        '/lib',
-        '--ro-bind',
-        '/lib64',
-        '/lib64',
-        '--dir',
-        '/runtime',
-        '--ro-bind',
-        binary,
-        '/runtime/tinymist',
-        '--ro-bind',
-        workspace,
-        '/input',
-        '--ro-bind',
-        join(catalog, 'packages'),
-        '/packages',
-        '--ro-bind',
-        join(catalog, 'fonts'),
-        '/fonts',
-        '--proc',
-        '/proc',
-        '--dev',
-        '/dev',
-        '--tmpfs',
-        '/tmp',
-        '--remount-ro',
-        '/',
-        '--chdir',
-        '/input',
-        '/runtime/tinymist',
-        'lsp',
-        '--ignore-system-fonts',
-        '--font-path',
-        '/input',
-      ],
-      { env: this.env, stdio: ['pipe', 'pipe', 'pipe'] },
-    );
+  private constructor(private readonly runtime: RunningTinymist) {
+    const process = runtime.process;
     let errorBytes = 0;
-    this.process.stderr.on('data', (bytes: Buffer) => {
+    process.stderr.on('data', (bytes: Buffer) => {
       errorBytes += bytes.length;
-      if (errorBytes > 256 * 1024) this.close();
+      if (errorBytes > 256 * 1024) void this.close();
     });
-    this.process.stdout.on('data', (bytes: Buffer) => this.read(bytes));
-    this.process.stdin.on('error', () => this.close());
-    this.process.on('error', () => this.close());
-    this.process.on('close', () => {
-      this.close();
+    process.stdout.on('data', (bytes: Buffer) => this.read(bytes));
+    process.stdin.on('error', () => void this.close());
+    process.on('error', () => void this.close());
+    process.on('close', () => {
+      void this.close();
       this.onExit?.();
     });
   }
-  static async start(binary: string, workspace: string, catalog: string): Promise<Tinymist> {
-    const path = resolve(binary);
-    await access(path).catch(() => {
-      throw unavailable();
-    });
-    const server = new Tinymist(path, workspace, catalog);
+  static available(runtime: TinymistRuntime) {
+    return runtime.available();
+  }
+  static async start(
+    runtime: TinymistRuntime,
+    workspace: string,
+    catalog: string,
+  ): Promise<Tinymist> {
+    let server: Tinymist | undefined;
     try {
+      server = new Tinymist(await runtime.start({ workspace, catalog }));
       await server.request('initialize', {
         processId: null,
         rootUri: 'file:///input',
@@ -179,7 +79,7 @@ export class Tinymist {
       server.notify('initialized', {});
       return server;
     } catch {
-      server.close();
+      await server?.close();
       throw unavailable();
     }
   }
@@ -190,7 +90,7 @@ export class Tinymist {
       const timer = setTimeout(() => {
         this.pending.delete(id);
         reject(unavailable());
-        this.close();
+        void this.close();
       }, 10000);
       this.pending.set(id, { resolve, reject, timer });
       this.send({ jsonrpc: '2.0', id, method, params });
@@ -200,34 +100,25 @@ export class Tinymist {
     if (!this.stopped) this.send({ jsonrpc: '2.0', method, params });
   }
   close() {
-    if (this.stopped) return;
+    if (this.stopped) return this.cleanup;
     this.stopped = true;
     for (const request of this.pending.values()) {
       clearTimeout(request.timer);
       request.reject(unavailable());
     }
     this.pending.clear();
-    this.process.stdin.destroy();
-    this.process.kill('SIGTERM');
-    // The transient unit owns descendants; kill also after a race with unit creation.
-    const kill = () => {
-      const child = spawn('/usr/bin/systemctl', ['--user', 'kill', '--signal=KILL', this.unit], {
-        env: this.env,
-        stdio: 'ignore',
-      });
-      child.on('error', () => undefined);
-    };
-    kill();
-    const retry = setTimeout(kill, 300);
-    retry.unref();
+    this.runtime.process.stdin.destroy();
+    this.runtime.process.kill('SIGTERM');
+    this.cleanup = this.runtime.stop();
+    return this.cleanup;
   }
   private send(message: LspMessage) {
     const body = Buffer.from(JSON.stringify(message));
     if (body.length > 8 * 1024 * 1024) {
-      this.close();
+      void this.close();
       return;
     }
-    this.process.stdin.write(
+    this.runtime.process.stdin.write(
       Buffer.concat([Buffer.from(`Content-Length: ${body.length}\r\n\r\n`), body]),
     );
   }
@@ -235,20 +126,20 @@ export class Tinymist {
     if (this.stopped) return;
     this.buffer = Buffer.concat([this.buffer, bytes]);
     if (this.buffer.length > 2 * 1024 * 1024 + 8192) {
-      this.close();
+      void this.close();
       return;
     }
     while (true) {
       const split = this.buffer.indexOf('\r\n\r\n');
       if (split < 0) {
-        if (this.buffer.length > 8192) this.close();
+        if (this.buffer.length > 8192) void this.close();
         return;
       }
       const header = this.buffer.subarray(0, split).toString('ascii'),
         match = /^Content-Length: (\d+)$/im.exec(header);
       const length = Number(match?.[1]);
       if (!Number.isSafeInteger(length) || length < 0 || length > 2 * 1024 * 1024) {
-        this.close();
+        void this.close();
         return;
       }
       if (this.buffer.length < split + 4 + length) return;
@@ -258,7 +149,7 @@ export class Tinymist {
           this.buffer.subarray(split + 4, split + 4 + length).toString('utf8'),
         ) as LspMessage;
       } catch {
-        this.close();
+        void this.close();
         return;
       }
       this.buffer = this.buffer.subarray(split + 4 + length);

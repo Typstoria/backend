@@ -145,6 +145,9 @@ describe('P8 editor workspace and preview', () => {
     process.env.EDITOR_WORK_PATH = join(root, 'work');
     process.env.TINYMIST_BINARY_PATH =
       process.env.TEST_TINYMIST_BINARY_PATH ?? '/usr/local/bin/tinymist';
+    process.env.TINYMIST_RUNNER = process.env.TEST_TINYMIST_DOCKER_IMAGE ? 'docker' : 'linux';
+    if (process.env.TEST_TINYMIST_DOCKER_IMAGE)
+      process.env.TINYMIST_DOCKER_IMAGE = process.env.TEST_TINYMIST_DOCKER_IMAGE;
     const module = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(AppConfigService)
       .useValue(
@@ -223,6 +226,22 @@ describe('P8 editor workspace and preview', () => {
     if (root) await rm(root, { recursive: true, force: true });
     delete process.env.EDITOR_WORK_PATH;
     delete process.env.TINYMIST_BINARY_PATH;
+    delete process.env.TINYMIST_RUNNER;
+    delete process.env.TINYMIST_DOCKER_IMAGE;
+  });
+  it('exposes only the availability flag to verified web sessions', async () => {
+    const availability = jest.spyOn(Tinymist, 'available');
+    await http().get('/api/editor/availability').expect(401);
+    availability.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    await http()
+      .get('/api/editor/availability')
+      .auth(token, { type: 'bearer' })
+      .expect(200, { available: false });
+    await http()
+      .get('/api/editor/availability')
+      .auth(token, { type: 'bearer' })
+      .expect(200, { available: true });
+    expect(engines).toHaveLength(0);
   });
   it('keeps independent unsaved buffers, validates versions, and exposes only safe definitions', async () => {
     const a = await create(),
@@ -239,6 +258,12 @@ describe('P8 editor workspace and preview', () => {
     await query(a, 'outline', 1).expect(409);
     await query(a, 'outline', 2).expect(200);
     await query(b, 'completion', 2, { position: { line: 0, character: 3 } }).expect(200);
+    expect(engines).toHaveLength(2);
+    expect(engines[1]?.documents.get('file:///input/main.typ')).toBe('= Other buffer');
+    expect(engines[1]?.request).toHaveBeenLastCalledWith('textDocument/completion', {
+      textDocument: { uri: 'file:///input/main.typ' },
+      position: { line: 0, character: 3 },
+    });
     expect(engines.some((e) => [...e.documents.values()].includes('= Unsaved'))).toBe(true);
     expect(engines.some((e) => [...e.documents.values()].includes('= Other buffer'))).toBe(true);
     await http()
@@ -372,10 +397,14 @@ describe('P8 editor workspace and preview', () => {
       await db.manager.findOneByOrFail(CompileJob, { id: preview.body.id as number }),
     ).toMatchObject({ status: 'cancelled', errorCode: 'ACCESS_REVOKED' });
   });
-  (process.env.TEST_TINYMIST_BINARY_PATH ? it : it.skip)(
+  (process.env.TEST_TINYMIST_DOCKER_IMAGE || process.env.TEST_TINYMIST_BINARY_PATH ? it : it.skip)(
     'runs real sandboxed Tinymist completion, formatting, definitions, outline and versioned diagnostics',
     async () => {
       jest.restoreAllMocks();
+      await http()
+        .get('/api/editor/availability')
+        .auth(token, { type: 'bearer' })
+        .expect(200, { available: true });
       const catalog = await http()
         .get('/api/compiler/catalog')
         .auth(token, { type: 'bearer' })
@@ -397,15 +426,21 @@ describe('P8 editor workspace and preview', () => {
         position: { line: 2, character: 4 },
       }).expect(200);
       expect(completion.body.result).toBeTruthy();
+      await patch(e, '#ta').expect(200);
+      const edited = await query(e, 'completion', 2, {
+        position: { line: 0, character: 3 },
+      }).expect(200);
+      expect(JSON.stringify(edited.body.result)).toContain('"table"');
+
       const outline = await http()
         .get(`/api/projects/${project.projectId}/outline`)
         .auth(token, { type: 'bearer' })
         .expect(200);
       expect(JSON.stringify(outline.body)).toContain('Saved heading');
-      await patch(e, '#let x = (').expect(200);
+      await patch(e, '#let x = (', 2).expect(200);
       let found = false;
       for (let n = 0; n < 30; n++) {
-        const result = await query(e, 'diagnostics', 2).expect(200);
+        const result = await query(e, 'diagnostics', 3).expect(200);
         if (JSON.stringify(result.body.result).includes('unclosed delimiter')) {
           found = true;
           break;
@@ -413,8 +448,8 @@ describe('P8 editor workspace and preview', () => {
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
       expect(found).toBe(true);
-      await patch(e, '#import "@preview/editor-catalog:0.1.0": *\n#gre', 2).expect(200);
-      const fromCatalog = await query(e, 'completion', 3, {
+      await patch(e, '#import "@preview/editor-catalog:0.1.0": *\n#gre', 3).expect(200);
+      const fromCatalog = await query(e, 'completion', 4, {
         position: { line: 1, character: 4 },
       }).expect(200);
       expect(JSON.stringify(fromCatalog.body.result)).toContain('greeting');

@@ -46,6 +46,12 @@ export class AppConfigService {
       webhookSecret: String(e.GITHUB_WEBHOOK_SECRET),
     };
   }
+  get tinymistRunner() {
+    return this.environment.TINYMIST_RUNNER;
+  }
+  get tinymistDockerImage() {
+    return this.environment.TINYMIST_DOCKER_IMAGE;
+  }
   get tinymistBinaryPath(): string {
     return this.environment.TINYMIST_BINARY_PATH;
   }

@@ -37,6 +37,7 @@ import {
 } from './editor-policy';
 import type { EditorQueryDto, EditorSessionDto } from './editor.dto';
 import { Tinymist, type LspMessage } from './tinymist';
+import { createTinymistRuntime, type TinymistRuntime } from './tinymist-runtime';
 
 interface EditorFile extends DraftFile {
   documentVersion: number;
@@ -57,6 +58,7 @@ export interface EditorEntry {
   engine?: Tinymist;
   starting?: Promise<Tinymist>;
   refresh?: NodeJS.Timeout;
+  restarting?: Promise<Tinymist>;
   ticketHash: string | null;
   ticketExpiresAt: number;
   diagnostics: Map<number, unknown[]>;
@@ -79,6 +81,7 @@ export class EditorService implements OnModuleDestroy {
   private pending = 0;
   private readonly pendingOwners = new Map<number, number>();
   private readonly sweep: NodeJS.Timeout;
+  private readonly runtime: TinymistRuntime;
   constructor(
     private readonly db: DataSource,
     private readonly projects: ProjectsService,
@@ -86,6 +89,7 @@ export class EditorService implements OnModuleDestroy {
     private readonly config: AppConfigService,
     private readonly compilations: CompilationsService,
   ) {
+    this.runtime = createTinymistRuntime(config);
     this.sweep = setInterval(() => {
       void this.expire();
     }, 5000);
@@ -94,6 +98,10 @@ export class EditorService implements OnModuleDestroy {
   async onModuleDestroy() {
     clearInterval(this.sweep);
     await Promise.all([...this.entries.values()].map((e) => this.dispose(e)));
+  }
+  async availability(actor: UserActor) {
+    requireWeb(actor);
+    return { available: await Tinymist.available(this.runtime) };
   }
   async create(
     actor: UserActor,
@@ -155,12 +163,16 @@ export class EditorService implements OnModuleDestroy {
       textDocument: { uri: internalUri(file.path), version: file.documentVersion },
       contentChanges: [{ text: content }],
     });
-    if (e.refresh) clearTimeout(e.refresh);
-    e.refresh = setTimeout(() => {
-      e.refresh = undefined;
-      void this.restart(e).catch(() => undefined);
-    }, 300);
-    e.refresh.unref();
+    // REST language requests use the open buffers. Only a diagnostics consumer needs
+    // a fresh engine for unversioned native diagnostics after a change.
+    if (e.send) {
+      if (e.refresh) clearTimeout(e.refresh);
+      e.refresh = setTimeout(() => {
+        e.refresh = undefined;
+        void this.restart(e).catch(() => undefined);
+      }, 300);
+      e.refresh.unref();
+    }
     return { fileId, documentVersion: file.documentVersion };
   }
   async query(actor: UserActor, id: string, input: EditorQueryDto) {
@@ -187,7 +199,8 @@ export class EditorService implements OnModuleDestroy {
       params.position = checkPosition(file.content!, input.position);
     if (input.method === 'formatting') params.options = { tabSize: 2, insertSpaces: true };
     try {
-      const server = await this.engine(e);
+      const server = await (e.restarting ?? this.engine(e));
+      if (e.epoch !== epoch || !this.entries.has(e.id)) throw staleDocument();
       const result = await server.request(method, params);
       if (e.epoch !== epoch || !this.entries.has(e.id)) throw staleDocument();
       const uris = new Map(
@@ -387,8 +400,8 @@ export class EditorService implements OnModuleDestroy {
   }
   private async engine(e: EditorEntry): Promise<Tinymist> {
     if (!this.entries.has(e.id)) throw new NotFoundException('Editor session not found');
-    if (e.engine) return e.engine;
     if (e.starting) return e.starting;
+    if (e.engine) return e.engine;
     const epoch = e.epoch;
     const files = [...e.files.values()]
       .filter((f) => f.contentKind === 'text')
@@ -407,12 +420,12 @@ export class EditorService implements OnModuleDestroy {
           current.materializedVersion = f.version;
         }
       const server = await Tinymist.start(
-        this.config.tinymistBinaryPath,
+        this.runtime,
         join(e.directory, 'input'),
         join(e.directory, 'catalog'),
       );
       if (!this.entries.has(e.id)) {
-        server.close();
+        await server.close();
         throw new NotFoundException('Editor session not found');
       }
       e.engine = server;
@@ -444,15 +457,19 @@ export class EditorService implements OnModuleDestroy {
         });
       };
       // The materialized workspace is fixed for this epoch; unversioned native diagnostics are safe to tag only until the next edit.
-      for (const f of files)
+      for (const f of files) {
+        // A patch can arrive while the runtime is starting. Open the latest buffer
+        // before exposing the initialized engine to any other query.
+        const current = e.files.get(f.fileId)!;
         server.notify('textDocument/didOpen', {
           textDocument: {
             uri: internalUri(f.path),
             languageId: 'typst',
-            version: f.version,
-            text: f.content,
+            version: current.documentVersion,
+            text: current.content!,
           },
         });
+      }
       await server.request('workspace/executeCommand', {
         command: 'tinymist.pinMain',
         arguments: ['/input/' + e.files.get(e.mainFileId)!.path],
@@ -466,20 +483,24 @@ export class EditorService implements OnModuleDestroy {
     });
     return e.starting;
   }
-  private async restart(e: EditorEntry) {
+  private restart(e: EditorEntry): Promise<Tinymist> {
+    if (e.restarting) return e.restarting;
     if (e.refresh) {
       clearTimeout(e.refresh);
       e.refresh = undefined;
     }
-    if (e.starting) {
-      await e.starting;
-      if (e.engineEpoch === e.epoch) return e.engine!;
-    }
-    const old = e.engine;
-    e.engine = undefined;
-    old?.close();
-    e.diagnostics.clear();
-    return this.engine(e);
+    e.restarting = (async () => {
+      if (e.starting) await e.starting;
+      if (e.engine && e.engineEpoch === e.epoch) return e.engine;
+      const old = e.engine;
+      e.engine = undefined;
+      await old?.close();
+      e.diagnostics.clear();
+      return this.engine(e);
+    })().finally(() => {
+      e.restarting = undefined;
+    });
+    return e.restarting;
   }
   private async queryTemporary(e: EditorEntry, f: EditorFile) {
     const epoch = e.epoch;
@@ -570,8 +591,9 @@ export class EditorService implements OnModuleDestroy {
     if (e.refresh) clearTimeout(e.refresh);
     const engine = e.engine;
     e.engine = undefined;
-    engine?.close();
     e.closeSocket?.();
+    await engine?.close();
+    await (e.restarting ?? e.starting)?.catch(() => undefined);
     await this.db.manager
       .update(CompileJob, { editorSessionId: e.id }, { editorExpiresAt: new Date() })
       .catch(() => undefined);

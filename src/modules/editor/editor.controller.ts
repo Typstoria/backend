@@ -38,6 +38,9 @@ import {
   EditorUpdatedDto,
   UpdateEditorFileDto,
 } from './editor.dto';
+class EditorAvailabilityDto {
+  available!: boolean;
+}
 class EditorMetadataDto extends OmitType(EditorSessionDto, [
   'ticket',
   'ticketExpiresAt',
@@ -66,6 +69,11 @@ class SourceOutlineDto {
 @Controller()
 export class EditorController {
   constructor(private readonly editor: EditorService) {}
+  /** Whether the source editor tools are configured on this API instance. */
+  @Get('editor/availability')
+  availability(@Req() req: AuthRequest): Promise<EditorAvailabilityDto> {
+    return this.editor.availability(req.actor!);
+  }
   /** Start an isolated, ephemeral workspace at an accepted revision. Draft text is never saved automatically. */
   @Post('projects/:projectId/editor-sessions')
   @ApiParam({ name: 'projectId', schema: entityIdSchema })

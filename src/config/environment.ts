@@ -35,6 +35,14 @@ const workerEnvironmentSchema = databaseEnvironmentSchema.extend({
   GITHUB_APP_PRIVATE_KEY_PATH: optionalSetting(z.string().trim().min(1)),
   GITHUB_TOKEN_ENCRYPTION_KEY: optionalSetting(z.string().regex(/^[A-Za-z0-9_-]{43}$/)),
   GITHUB_WEBHOOK_SECRET: optionalSetting(z.string().min(32)),
+  TINYMIST_RUNNER: z
+    .enum(['docker', 'linux'])
+    .default(process.platform === 'linux' ? 'linux' : 'docker'),
+  TINYMIST_DOCKER_IMAGE: z
+    .string()
+    .trim()
+    .regex(/^[a-z0-9][a-z0-9./:_-]*(?:@sha256:[a-f0-9]{64})?$/)
+    .default('typstoria-tinymist:0.14.6'),
   TINYMIST_BINARY_PATH: z.string().trim().min(1).default('/usr/local/bin/tinymist'),
   EDITOR_WORK_PATH: z.string().trim().min(1).default('.local/editor'),
   TYPST_RUNNER: z.enum(['docker', 'linux']).default('docker'),

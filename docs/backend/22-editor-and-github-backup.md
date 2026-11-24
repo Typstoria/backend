@@ -1,10 +1,10 @@
 # P8: редактор і GitHub backup
 
-Реалізовано backend: тимчасові Tinymist workspaces, REST/WS proxy, outline, preview незбереженого тексту та одностороннє копіювання прийнятих ревізій у GitHub. Реальний GitHub App/репозиторій поки не підключено за рішенням власника проєкту. Frontend редактора й обробник OAuth callback залишаються окремою роботою.
+Реалізовано backend: тимчасові Tinymist workspaces, REST/WS proxy, outline, preview незбереженого тексту та одностороннє копіювання прийнятих ревізій у GitHub. Реальний GitHub App/репозиторій поки не підключено за рішенням власника проєкту. Frontend використовує редакторські команди через REST. Обробник GitHub OAuth callback залишається окремою роботою.
 
 ## Редактор: короткий сценарій у Swagger
 
-Потрібні підтверджений користувач, web Bearer token, проєкт і `TINYMIST_BINARY_PATH`. API запускає Tinymist сам; окремого LSP worker немає.
+Потрібні підтверджений користувач, web Bearer token, проєкт і доступне середовище Tinymist. API запускає Tinymist на вимогу. Перед показом команд web-клієнт читає `GET /api/editor/availability`.
 
 1. `POST /api/projects/{projectId}/editor-sessions` з `{}` або `{ "revisionId": 11 }`. У відповіді збережіть `id`, `mainFileId`, `files[].documentVersion`. Це копія конкретної прийнятої ревізії; початкова версія кожного текстового буфера — `1`.
 2. `PATCH /api/editor-sessions/{id}/files/{mainFileId}` з `{ "expectedDocumentVersion": 1, "content": "= Новий заголовок\nТекст чернетки" }`. У відповіді буде `documentVersion: 2`. Повтор зі старою версією дає `409`.
@@ -21,11 +21,20 @@
 
 Використовуйте лише `files[].uri`, наприклад `typstoria://editor/<uuid>/files/5`. Фізичні шляхи host і внутрішні file URIs не публікуються. Proxy підтримує initialize/initialized, didOpen/didChange/didClose, completion, hover, definition, formatting і documentSymbol. Зміни — full text; didChange.version має дорівнювати попередній версії + 1. Довільні executeCommand, workspace configuration та читання зовнішніх URI заблоковані. JSON-RPC помилки повертаються в `error`, REST — через звичайний envelope API.
 
-Кожне редагування змінює внутрішнє покоління всього workspace. Старі query results і diagnostics не видаються як поточні; запит до застарілої версії повертає `409`. Оскільки Tinymist може надсилати diagnostics без version, backend після короткого debounce перезапускає engine на фіксованій копії поточних буферів. До отримання актуальних diagnostics відповідь містить `pending: true`.
+Кожне редагування змінює внутрішнє покоління всього workspace. Completion, formatting, definition та outline повторно використовують відкриті в Tinymist буфери. Новий процес для точного знімка запускається при запиті діагностики або при активній WebSocket-підписці на діагностику. Старі query results і diagnostics не видаються як поточні; запит до застарілої версії повертає `409`. Оскільки Tinymist може надсилати diagnostics без version, backend після короткого debounce перезапускає engine на фіксованій копії поточних буферів. До отримання актуальних diagnostics відповідь містить `pending: true`.
 
 Ліміти: 2 сесії на власника, 4 на API process, 10 хвилин без активності, максимум 1 година. Tinymist працює без мережі у Bubblewrap/systemd cgroup: 512 MiB RAM, 32 tasks, обмежений runtime; project source доступний лише в ізольованій копії. Контекстні матеріали не потрапляють до LSP. Максимальний WS message — 8 MiB, native reply — 2 MiB, до 16 native requests одночасно. Preview проходить через спільну обмежену compile queue, по одному pending preview на session; доступ до PDF діє до 10 хвилин і припиняється при закритті session. Accepted PDF залишається окремим результатом компіляції прийнятої ревізії.
 
-Workspaces живуть у пам’яті API: рестарт вимагає нового create. Для кількох API instances потрібна маршрутизація editor session на той самий instance. Linux prerequisites — `systemd --user`, `bwrap`, `prlimit`, Tinymist; для preview також Typst і compile worker.
+## Середовище запуску й масштабування
+
+Обидва режими виконують той самий LSP-протокол та використовують спільні правила авторизації, доступу до файлів і версій буферів.
+
+- **macOS** за замовчуванням вибирає Docker. Зберіть локальний образ один раз у корені backend: `docker build -t typstoria-tinymist:0.14.6 deploy/tinymist`. За потреби явно задайте `TINYMIST_RUNNER=docker` і `TINYMIST_DOCKER_IMAGE`. Docker CLI береться з `TYPST_DOCKER_BINARY_PATH`. Образ збирається для ARM64 і AMD64 із перевіркою SHA-256 релізних файлів. API використовує вже наявний образ за його ID та запускає контейнер із лімітами, вимкненою мережею й доступом лише для читання до матеріалізованих файлів проєкту та каталогу. Зупинка сесії прибирає контейнер. Вбудований таймер також обмежує час життя контейнера, якщо API завершився аварійно.
+- **Linux** за замовчуванням використовує користувацький systemd, Bubblewrap, prlimit і `TINYMIST_BINARY_PATH`. Docker можна вибрати явно на довіреному локальному хості. Docker-сокет належить хостовому процесу й не передається контейнеру.
+
+Сесії обмежені на рівні API-процесу. Якщо працює кілька реплік, маршрутизація має спрямовувати створення сесії, REST-запити та WebSocket одного браузерного клієнта на ту саму репліку. Після втрати репліки клієнт створює нову сесію і повторно передає незбережені буфери. Ліміти процесу локальні для репліки, тому її кількість і ресурси хоста визначають сумарну місткість. Спільний ліміт акаунта між репліками потребуватиме окремого механізму розподілу квот. Для PDF-прев’ю також потрібні Typst і compile worker.
+
+Перевірка Docker-режиму з реальним Tinymist: `TEST_TINYMIST_DOCKER_IMAGE=typstoria-tinymist:0.14.6 npm run test:integration -- editor.spec.ts` після міграцій у тестовому PostgreSQL.
 
 ## GitHub: конфігурація без обов’язкового підключення
 
