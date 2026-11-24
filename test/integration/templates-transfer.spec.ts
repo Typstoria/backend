@@ -91,20 +91,22 @@ describe('P7 templates, shares and ZIP transfer', () => {
       .auth(bearer, { type: 'bearer' })
       .set('Idempotency-Key', key)
       .send({});
-  const exported = async (profile = 'document') => {
-    const r = await client()
-      .get(`${projectPath()}/export`)
-      .auth(token, { type: 'bearer' })
-      .query({ profile })
+  const zipBytes = async (call: request.Test) => {
+    const r = await call
       .buffer(true)
       .parse((res, cb) => {
         const chunks: Buffer[] = [];
         res.on('data', (chunk: Buffer) => chunks.push(chunk));
         res.on('end', () => cb(null, Buffer.concat(chunks)));
       })
-      .expect(200);
+      .expect(200)
+      .expect('Content-Type', /application\/zip/);
     return r.body as Buffer;
   };
+  const exported = (profile = 'document') =>
+    zipBytes(
+      client().get(`${projectPath()}/export`).auth(token, { type: 'bearer' }).query({ profile }),
+    );
   const importRequest = (archive: Buffer, key = randomUUID(), entrypoint?: string) => {
     const call = client()
       .post('/api/projects/import')
@@ -307,6 +309,45 @@ describe('P7 templates, shares and ZIP transfer', () => {
       .get(`/api/projects/${copied.projectId}/materials/${newVersion}/download`)
       .auth(recipient.token, { type: 'bearer' })
       .expect(200);
+  });
+  it('provides document-only cover sources and applies the same ownership and share access', async () => {
+    await save([
+      { type: 'updateText', fileId: project.mainFileId, content: '= Cover document' },
+      { type: 'updateContext', content: 'private context' },
+    ]);
+    const material = await client()
+      .post(`${projectPath()}/material-versions`)
+      .auth(token, { type: 'bearer' })
+      .attach('file', Buffer.from('private material'), 'notes.txt')
+      .expect(201);
+    await save([{ type: 'attachMaterial', versionId: material.body.versionId }]);
+    const frozen = await template(true);
+    const link = await share(frozen.id);
+    const recipient = await account();
+    const ownedPath = `/api/templates/${frozen.id}/cover-source`;
+    const sharedPath = '/api/template-shares/cover-source';
+
+    const system = await importBundle(
+      await zipBytes(client().get('/api/templates/system/article/cover-source')),
+    );
+    expect(system.entrypoint).toBe('main.typ');
+    expect(system.files.map((file) => file.path)).toContain('sections/introduction.typ');
+    const owned = await importBundle(
+      await zipBytes(client().get(ownedPath).auth(token, { type: 'bearer' })),
+    );
+    const shared = await importBundle(
+      await zipBytes(client().get(sharedPath).set('X-Template-Share', link.token)),
+    );
+    expect(owned.contextText).toBe('');
+    expect(owned.materials).toEqual([]);
+    expect(owned.files[0]?.bytes.toString()).toBe('= Cover document');
+    expect(shared).toEqual(owned);
+    await client().get(ownedPath).auth(recipient.token, { type: 'bearer' }).expect(404);
+    await client()
+      .delete(`/api/templates/${frozen.id}/shares/${link.id}`)
+      .auth(token, { type: 'bearer' })
+      .expect(204);
+    await client().get(sharedPath).set('X-Template-Share', link.token).expect(404);
   });
   it('stores only share hashes, fences revocation, and preserves completed independent copies', async () => {
     await save([

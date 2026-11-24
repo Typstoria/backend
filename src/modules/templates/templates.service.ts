@@ -49,6 +49,20 @@ export class TemplatesService {
     const t = this.system(key);
     return this.preview(t.title, t.description, false, t.bundle);
   }
+  systemCoverSource(key: string) {
+    return this.coverSource(this.system(key).bundle);
+  }
+  async ownedCoverSource(actor: UserActor, id: number) {
+    requireWeb(actor);
+    return this.coverSource(await this.bundle(await this.owned(this.db.manager, actor, id)));
+  }
+  async sharedCoverSource(token: string | undefined) {
+    const { template } = await this.shared(this.db.manager, token);
+    return this.coverSource(await this.bundle(template));
+  }
+  private coverSource(bundle: TransferBundle) {
+    return exportBundle({ ...bundle, contextText: '', materials: [] }, 'document');
+  }
   copySystem(
     actor: UserActor,
     key: string,

@@ -23,6 +23,8 @@
 
 Share URL має вигляд `PUBLIC_WEB_URL/templates/shared#<token>`: frontend читає fragment і передає секрет заголовком, а не query/path. Frontend-сторінка відкриття посилання — окрема інтеграція; усі backend-операції доступні у Swagger. Копіювання та імпорт — web-only; OAuth MCP credentials не отримують прямого запису в обхід proposals.
 
+Для обкладинки клієнт завантажує `/templates/system/:key/cover-source`, `/templates/:id/cover-source` або `/template-shares/cover-source`. Кожен endpoint повертає ZIP профілю `document` зі складу відповідного шаблону. Браузер компілює його і відображає першу сторінку. До архіву обкладинки входять файли документа та ресурси, а доступ перевіряється за правилами відповідного шаблону.
+
 ## Склад знімка та приватність
 
 За замовчуванням шаблон і document-export містять лише файли документа, ресурси й entrypoint. `includeContext=true` при створенні шаблону або export profile `project` явно включає текстовий контекст і оригінали матеріалів. Preview показує точний склад; download дозволяє перевірити матеріали перед копіюванням. Анотації, proposals, PDF jobs, історія, credentials, OAuth records і серверні storage keys не копіюються.

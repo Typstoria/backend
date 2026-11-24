@@ -68,6 +68,14 @@ export class SystemTemplatesController {
     return this.templates.systemPreview(key);
   }
   /** Create an independent revision-1 project from a built-in template. */
+  /** Document files for rendering the first page in the browser. */
+  @Get('templates/system/:key/cover-source')
+  @Public()
+  @ApiProduces('application/zip')
+  @ApiOkResponse({ schema: { type: 'string', format: 'binary' } })
+  async coverSource(@Param('key') key: string): Promise<StreamableFile> {
+    return attachment(await this.templates.systemCoverSource(key));
+  }
   @ApiBearerAuth('bearer')
   @Post('templates/system/:key/copy')
   @ApiParam({ name: 'key', enum: ['blank', 'article', 'report'] })
@@ -109,6 +117,18 @@ export class TemplatesController {
   @ApiParam({ name: 'templateId', schema: entityIdSchema })
   get(@IdParam('templateId') id: number, @Req() req: AuthRequest): Promise<TemplatePreviewDto> {
     return this.templates.get(req.actor!, id);
+  }
+  /** Document-only source for rendering an owned template cover. */
+  @Get('templates/:templateId/cover-source')
+  @ApiParam({ name: 'templateId', schema: entityIdSchema })
+  @Throttle({ default: { limit: 30, ttl: 60000 } })
+  @ApiProduces('application/zip')
+  @ApiOkResponse({ schema: { type: 'string', format: 'binary' } })
+  async coverSource(
+    @IdParam('templateId') id: number,
+    @Req() req: AuthRequest,
+  ): Promise<StreamableFile> {
+    return attachment(await this.templates.ownedCoverSource(req.actor!, id));
   }
   /** Download an owned template as a portable archive. */
   @Get('templates/:templateId/download')
@@ -209,6 +229,16 @@ export class SharedTemplatesController {
   @Public()
   preview(@Headers('x-template-share') token: string | undefined): Promise<TemplatePreviewDto> {
     return this.templates.sharedPreview(token);
+  }
+  /** Document-only source for rendering a shared template cover. */
+  @Get('cover-source')
+  @Public()
+  @ApiProduces('application/zip')
+  @ApiOkResponse({ schema: { type: 'string', format: 'binary' } })
+  async coverSource(
+    @Headers('x-template-share') token: string | undefined,
+  ): Promise<StreamableFile> {
+    return attachment(await this.templates.sharedCoverSource(token));
   }
   /** Download only the fixed shared template. Revoked/expired/invalid secrets all return 404. */
   @Get('download')
