@@ -149,20 +149,24 @@ function parseZip() {
       });
       archive.on('entry', (entry: import('yauzl').Entry) => {
         if (done) return;
+        const mode = (entry.externalFileAttributes >>> 16) & 0xf000;
+        const directory = entry.fileName.endsWith('/');
+        const path = (directory ? entry.fileName.slice(0, -1) : entry.fileName).normalize('NFC');
+        const segments = path.split('/');
+        // Git hosting ZIPs can put the entire project under one wrapper directory.
+        const transferPath = segments[1] === '.typstoria' ? segments.slice(1).join('/') : path;
         expanded += entry.uncompressedSize;
         if (
           ++count > 1100 ||
           expanded > 64 * 1024 * 1024 ||
-          entry.uncompressedSize > 10 * 1024 * 1024 ||
+          // A single portable annotation list can exceed the usual per-file limit.
+          entry.uncompressedSize >
+            (transferPath === '.typstoria/annotations.json' ? 32 : 10) * 1024 * 1024 ||
           entry.uncompressedSize > 100 * Math.max(1, entry.compressedSize)
         ) {
           fail('ARCHIVE_LIMIT');
           return;
         }
-        const mode = (entry.externalFileAttributes >>> 16) & 0xf000;
-        const directory = entry.fileName.endsWith('/');
-        const path = (directory ? entry.fileName.slice(0, -1) : entry.fileName).normalize('NFC');
-        const segments = path.split('/');
         if (
           !path ||
           Buffer.byteLength(path) > 1024 ||
@@ -176,8 +180,14 @@ function parseZip() {
               Buffer.byteLength(s) > 255,
           ) ||
           (segments.some((s) => s.toLowerCase() === '.typstoria') &&
-            !['.typstoria', '.typstoria/materials', '.typstoria/transfer.json'].includes(path) &&
-            !/^\.typstoria\/materials\/\d{1,3}$/.test(path)) ||
+            ![
+              '.typstoria',
+              '.typstoria/materials',
+              '.typstoria/transfer.json',
+              '.typstoria/context.txt',
+              '.typstoria/annotations.json',
+            ].includes(transferPath) &&
+            !/^\.typstoria\/materials\/\d{1,3}$/.test(transferPath)) ||
           paths.has(path) ||
           paths.size >= 1100 ||
           entry.generalPurposeBitFlag & 65 ||

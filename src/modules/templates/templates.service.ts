@@ -94,8 +94,13 @@ export class TemplatesService {
       projectId,
       input.revisionId,
       input.includeContext,
+      input.includeAnnotations,
     );
-    const bytes = await exportBundle(bundle, input.includeContext ? 'project' : 'document');
+    const bytes = await exportBundle(
+      bundle,
+      input.includeContext || input.includeAnnotations ? 'project' : 'document',
+      input.includeContext,
+    );
     await checkOwnerQuota(this.db.manager, actor.userId, [
       { sha256: createHash('sha256').update(bytes).digest('hex'), sizeBytes: bytes.length },
     ]);
@@ -378,6 +383,7 @@ export class TemplatesService {
       includeContext,
       entrypoint: bundle.entrypoint,
       contextText: bundle.contextText,
+      annotationCount: bundle.annotations?.length ?? 0,
       directories: bundle.directories ?? [],
       files: bundle.files.map((f) => ({
         path: f.path,

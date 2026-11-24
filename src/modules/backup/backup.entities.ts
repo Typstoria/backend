@@ -10,6 +10,7 @@ import {
   Unique,
   UpdateDateColumn,
 } from 'typeorm';
+import type { BundleAnnotation } from '../transfer/bundle-annotations';
 
 @Entity('github_connections')
 @ForeignKey('User', ['ownerId'], ['id'], {
@@ -65,6 +66,8 @@ export class BackupTarget {
   @Column({ name: 'repository_private', type: 'boolean' }) repositoryPrivate!: boolean;
   @Column({ type: 'varchar', length: 200 }) branch!: string;
   @Column({ name: 'include_context', type: 'boolean', default: false }) includeContext!: boolean;
+  @Column({ name: 'include_annotations', type: 'boolean', default: false })
+  includeAnnotations!: boolean;
   @Column({ name: 'public_acknowledged', type: 'boolean', default: false })
   publicAcknowledged!: boolean;
   @Column({ type: 'boolean', default: false }) enabled!: boolean;
@@ -79,7 +82,7 @@ export class BackupTarget {
 export type BackupStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'conflict' | 'cancelled';
 @Entity('backup_runs')
 @Index('backup_runs_revision_idx', ['revisionId'])
-@Unique('backup_runs_revision_key', ['projectId', 'targetVersion', 'revisionId'])
+@Index('backup_runs_target_revision_idx', ['projectId', 'targetVersion', 'revisionId', 'id'])
 @Index('backup_runs_dispatch_idx', ['status', 'availableAt'])
 @Check(
   'backup_runs_status_check',
@@ -106,6 +109,7 @@ export class BackupRun {
   @Column({ name: 'repository_name', type: 'varchar', length: 300 }) repositoryName!: string;
   @Column({ type: 'varchar', length: 200 }) branch!: string;
   @Column({ name: 'include_context', type: 'boolean' }) includeContext!: boolean;
+  @Column({ type: 'jsonb', nullable: true }) annotations!: BundleAnnotation[] | null;
   @Column({ type: 'varchar', length: 16, default: 'queued' }) status!: BackupStatus;
   @Column({ type: 'integer', default: 0 }) attempts!: number;
   @Column({ name: 'parent_sha', type: 'varchar', length: 40, nullable: true }) parentSha!:

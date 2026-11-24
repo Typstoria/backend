@@ -1,8 +1,11 @@
+import { isDeepStrictEqual } from 'node:util';
 import { ConflictException, HttpException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource, In, LessThan, type EntityManager } from 'typeorm';
 import type { UserActor } from '../../common/actor/actor';
 import { requireWeb } from '../../common/actor/access-policy';
 import { ProjectsService } from '../projects/application/projects.service';
+import { bundleEntries } from '../transfer/bundle';
+import { projectAnnotations } from '../transfer/project-annotations';
 import { TransferService } from '../transfer/transfer.service';
 import { ProjectRevision } from '../revisions/infrastructure/persistence/entities/project-revision.entity';
 import { AuditEvent } from '../audit/infrastructure/persistence/entities/audit-event.entity';
@@ -26,7 +29,12 @@ export class BackupService {
     private readonly github: GithubApi,
     private readonly connections: GithubConnections,
   ) {}
-  async contents(actor: UserActor, projectId: number, includeContext: boolean) {
+  async contents(
+    actor: UserActor,
+    projectId: number,
+    includeContext: boolean,
+    includeAnnotations: boolean,
+  ) {
     requireWeb(actor);
     const project = await this.projects.ownedProject(this.db.manager, actor, projectId);
     const bundle = await this.transfer.projectBundle(
@@ -34,17 +42,22 @@ export class BackupService {
       projectId,
       project.currentRevisionId,
       includeContext,
+      includeAnnotations,
     );
     this.safePaths(bundle.files.map((f) => f.path));
     return {
       revisionId: project.currentRevisionId,
       includeContext,
+      includeAnnotations,
       entrypoint: bundle.entrypoint,
       files: bundle.files.map((f) => f.path),
       materials: bundle.materials.map((m) => m.name),
-      sizeBytes:
-        bundle.files.reduce((n, f) => n + f.bytes.length, Buffer.byteLength(bundle.contextText)) +
-        bundle.materials.reduce((n, m) => n + m.bytes.length, 0),
+      annotationCount: bundle.annotations?.length ?? 0,
+      sizeBytes: bundleEntries(
+        bundle,
+        includeContext || includeAnnotations ? 'project' : 'document',
+        includeContext,
+      ).reduce((total, entry) => total + entry.bytes.length, 0),
     };
   }
   async get(actor: UserActor, projectId: number): Promise<BackupTargetDto | null> {
@@ -80,7 +93,7 @@ export class BackupService {
         message:
           'This repository is public. Explicitly acknowledge publishing the selected document contents.',
       });
-    await this.contents(actor, projectId, input.includeContext);
+    await this.contents(actor, projectId, input.includeContext, input.includeAnnotations);
     const existing = await this.db.manager.findOneBy(BackupTarget, {
       projectId,
       ownerId: actor.userId,
@@ -120,12 +133,15 @@ export class BackupService {
         target.branch === input.branch &&
         target.installationId === connection.installationId;
       const changed =
-        !!target && (!sameDestination || target.includeContext !== input.includeContext);
+        !!target &&
+        (!sameDestination ||
+          target.includeContext !== input.includeContext ||
+          target.includeAnnotations !== input.includeAnnotations);
       if (changed && sameDestination)
         throw new ConflictException({
           code: 'BACKUP_NEW_BRANCH_REQUIRED',
           message:
-            'Use a new branch when changing included context; existing remote history is retained',
+            'Use a new branch when changing included context or annotations; existing remote history is retained',
         });
       if (!target || changed) {
         const revision = await manager.findOneByOrFail(ProjectRevision, {
@@ -154,6 +170,7 @@ export class BackupService {
           repositoryPrivate: repository.private,
           branch: input.branch,
           includeContext: input.includeContext,
+          includeAnnotations: input.includeAnnotations,
           publicAcknowledged: input.acknowledgePublicRepository,
           enabled: input.enabled,
           version: (target?.version ?? 0) + 1,
@@ -245,7 +262,7 @@ export class BackupService {
       });
       if (!row || row.number < target.startNumber)
         throw new NotFoundException('Revision is outside this backup series');
-      const job = await this.enqueue(manager, target, row);
+      const job = await this.enqueue(manager, target, row, project.currentRevisionId);
       await manager.insert(AuditEvent, {
         projectId,
         actorId: actor.userId,
@@ -318,12 +335,25 @@ export class BackupService {
     manager: EntityManager,
     target: BackupTarget,
     revision: ProjectRevision,
+    currentRevisionId: number,
   ): Promise<BackupRun> {
-    const existing = await manager.findOneBy(BackupRun, {
-      projectId: target.projectId,
-      targetVersion: target.version,
-      revisionId: revision.id,
+    const annotations =
+      target.includeAnnotations && revision.id === currentRevisionId
+        ? await projectAnnotations(manager, target.projectId, revision.snapshotId)
+        : null;
+    const latest = await manager.findOne(BackupRun, {
+      where: {
+        projectId: target.projectId,
+        targetVersion: target.version,
+        revisionId: revision.id,
+      },
+      order: { id: 'DESC' },
     });
+    // An earlier accepted revision may already have a backup captured when it was current.
+    const existing =
+      latest && (!annotations || isDeepStrictEqual(annotations, latest.annotations))
+        ? latest
+        : null;
     if (existing && existing.status !== 'cancelled') return existing;
     await this.checkAdmission(manager, target.ownerId);
     if (existing) {
@@ -350,6 +380,7 @@ export class BackupService {
         repositoryName: target.repositoryName,
         branch: target.branch,
         includeContext: target.includeContext,
+        annotations,
         status: 'queued',
         attempts: 0,
         parentSha: null,
@@ -397,6 +428,7 @@ export class BackupService {
       repositoryPrivate: row.repositoryPrivate,
       branch: row.branch,
       includeContext: row.includeContext,
+      includeAnnotations: row.includeAnnotations,
       enabled: row.enabled,
       version: row.version,
       lastCommitSha: row.lastCommitSha,
@@ -413,6 +445,7 @@ export class BackupService {
       repositoryName: row.repositoryName,
       branch: row.branch,
       includeContext: row.includeContext,
+      includeAnnotations: row.annotations !== null,
       status: row.status,
       attempts: row.attempts,
       commitSha: row.commitSha,

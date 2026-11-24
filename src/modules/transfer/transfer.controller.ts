@@ -40,7 +40,7 @@ import { ExportProjectDto, ImportProjectDto } from './transfer.dto';
 @Controller('projects')
 export class TransferController {
   constructor(private readonly transfer: TransferService) {}
-  /** Validate the entire ZIP in staging, then atomically create revision 1. No history, annotations or credentials are imported. */
+  /** Validate the entire ZIP in staging, then atomically create revision 1. Restores portable annotations when included. */
   @Post('import')
   @Throttle({ default: { limit: 10, ttl: 60000 } })
   @ApiConsumes('multipart/form-data')
@@ -80,7 +80,7 @@ export class TransferController {
       req.requestId!,
     );
   }
-  /** Export immutable source/resources; profile=project explicitly includes context/materials. Compilation outputs and private history are excluded. */
+  /** Export immutable source/resources; profile=project includes context/materials and supports opting in to annotations. Compilation outputs and private history are excluded. */
   @Get(':projectId/export')
   @ApiParam({ name: 'projectId', schema: entityIdSchema })
   @Throttle({ default: { limit: 10, ttl: 60000 } })
@@ -96,6 +96,7 @@ export class TransferController {
       projectId,
       input.revisionId,
       input.profile,
+      input.includeAnnotations,
     );
     return new StreamableFile(bytes, {
       type: 'application/zip',

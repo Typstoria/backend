@@ -129,6 +129,7 @@ export class AnnotationsService {
           input.revisionId,
           input.anchor,
         );
+        annotation.sourcePath = null;
         annotation.anchor = input.anchor;
         annotation.revisionId = input.revisionId;
         annotation.fileId = input.anchor.fileId;

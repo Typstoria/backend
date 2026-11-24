@@ -27,6 +27,8 @@ import { BackupWorker } from '../../src/modules/backup/backup-worker.service';
 import { GithubConnections } from '../../src/modules/backup/github-connections.service';
 import { GithubApi } from '../../src/modules/backup/github-api';
 import { ProjectRevision } from '../../src/modules/revisions/infrastructure/persistence/entities/project-revision.entity';
+import { ANNOTATIONS_PATH } from '../../src/modules/transfer/bundle';
+import { writeZip } from '../../src/modules/transfer/zip';
 import { FakeGithub } from '../fixtures/github';
 
 const webhookSecret = 'webhook-test-secret-which-is-long-enough';
@@ -297,6 +299,77 @@ describe('P8 GitHub App and one-way backup through controlled HTTP', () => {
     });
     expect(files.get('.typstoria/materials/0')!.toString()).toBe('research facts');
     expect(await db.manager.countBy(ProjectRevision, { projectId: project.projectId })).toBe(3);
+  });
+  it('captures opted-in annotation changes without a new revision and restores a committed tree', async () => {
+    const notesPath = `/api/projects/${project.projectId}/annotations`;
+    const note = await http()
+      .post(notesPath)
+      .auth(token, { type: 'bearer' })
+      .send({
+        revisionId: project.revisionId,
+        anchor: { fileId: project.mainFileId, start: 2, end: 7, quote: 'Saved' },
+        body: 'Before edit',
+      })
+      .expect(201);
+    await configure({ includeAnnotations: true });
+    const preview = await http()
+      .get(`${path()}/contents`)
+      .query({ includeAnnotations: true })
+      .auth(token, { type: 'bearer' })
+      .expect(200);
+    expect(preview.body).toMatchObject({
+      includeContext: false,
+      includeAnnotations: true,
+      annotationCount: 1,
+    });
+    const first = await run();
+    expect((await run()).id).toBe(first.id);
+    await http()
+      .patch(`${notesPath}/${note.body.id}`)
+      .auth(token, { type: 'bearer' })
+      .send({ expectedAnnotationVersion: 1, body: 'After edit', status: 'resolved' })
+      .expect(200);
+    await worker.process(first.id);
+    const firstCommit = (await status(first.id)).body.commitSha as string;
+    const firstNotes = remote.contents(firstCommit).get(ANNOTATIONS_PATH)!;
+    expect(firstNotes.toString()).toContain('Before edit');
+
+    await worker.poll();
+    const updatedCommit = remote.published.at(-1)!;
+    expect(remote.published).toHaveLength(2);
+    const tree = remote.contents(updatedCommit);
+    expect(JSON.parse(tree.get(ANNOTATIONS_PATH)!.toString())).toMatchObject([
+      { body: 'After edit', status: 'resolved' },
+    ]);
+    const archive = await writeZip(
+      [...tree].map(([path, bytes]) => ({ path: `repo-commit/${path}`, bytes })),
+    );
+    const restored = await http()
+      .post('/api/projects/import')
+      .auth(token, { type: 'bearer' })
+      .set('Idempotency-Key', randomUUID())
+      .field('title', 'Restored git tree')
+      .attach('file', archive, 'backup.zip')
+      .expect(201);
+    const restoredNotes = await http()
+      .get(`/api/projects/${restored.body.projectId}/annotations`)
+      .auth(token, { type: 'bearer' })
+      .expect(200);
+    expect(restoredNotes.body.items).toMatchObject([
+      { body: 'After edit', status: 'resolved', position: { state: 'attached' } },
+    ]);
+    await http()
+      .delete(`${notesPath}/${note.body.id}`)
+      .auth(token, { type: 'bearer' })
+      .send({ expectedAnnotationVersion: 2 })
+      .expect(204);
+    await worker.poll();
+    expect(
+      JSON.parse(remote.contents(remote.published.at(-1)!).get(ANNOTATIONS_PATH)!.toString()),
+    ).toEqual([]);
+    await worker.poll();
+    expect(remote.published).toHaveLength(3);
+    expect(await db.manager.countBy(ProjectRevision, { projectId: project.projectId })).toBe(2);
   });
   it('detects a remote change during publish with atomic beforeOid and never force-updates it', async () => {
     await configure();

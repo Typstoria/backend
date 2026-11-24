@@ -36,6 +36,8 @@ export class Annotation {
   @Column({ name: 'project_id', type: 'integer' }) projectId!: number;
   @Column({ name: 'file_id', type: 'integer' }) fileId!: number;
   @Column({ name: 'revision_id', type: 'integer' }) revisionId!: number;
+  @Column({ name: 'source_path', type: 'varchar', length: 1024, nullable: true })
+  sourcePath!: string | null;
   @Column({ name: 'source_sha256', type: 'varchar', length: 64 }) sourceSha256!: string;
   @Column({ type: 'jsonb' }) anchor!: TextAnchor;
   @Column({ type: 'text' }) body!: string;

@@ -60,8 +60,15 @@ export class BackupWorker {
         .getRepository(ProjectRevision)
         .createQueryBuilder('revision')
         .where(
-          'revision.projectId=:project AND revision.number>=:start AND revision.number>:last',
-          { project: target.projectId, start: target.startNumber, last: target.lastNumber },
+          `revision.projectId=:project AND revision.number>=:start
+           AND (revision.number>:last OR (:includeAnnotations AND revision.id=:current))`,
+          {
+            project: target.projectId,
+            start: target.startNumber,
+            last: target.lastNumber,
+            includeAnnotations: target.includeAnnotations,
+            current: project.currentRevisionId,
+          },
         )
         .orderBy('revision.number', 'ASC')
         .take(20)
@@ -72,7 +79,22 @@ export class BackupWorker {
             await manager.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
               'backup:admission',
             ]);
-            await this.backups.enqueue(manager, target, revision);
+            const current = await manager.findOne(Project, {
+              where: { id: target.projectId, ownerId: target.ownerId, deletedAt: IsNull() },
+              lock: { mode: 'pessimistic_write' },
+            });
+            const active = await manager.findOneBy(BackupTarget, {
+              projectId: target.projectId,
+              version: target.version,
+              enabled: true,
+            });
+            if (
+              current &&
+              active &&
+              (revision.number > active.lastNumber ||
+                (active.includeAnnotations && revision.id === current.currentRevisionId))
+            )
+              await this.backups.enqueue(manager, active, revision, current.currentRevisionId);
           })
           .catch(() => undefined);
     }
@@ -86,6 +108,7 @@ export class BackupWorker {
           { project: target.projectId, version: target.version, done: ['succeeded', 'cancelled'] },
         )
         .orderBy('run.revisionNumber', 'ASC')
+        .addOrderBy('run.id', 'ASC')
         .take(1)
         .getMany();
       const row = rows[0];
@@ -125,11 +148,12 @@ export class BackupWorker {
         .getRepository(BackupRun)
         .createQueryBuilder('run')
         .where(
-          'run.projectId=:project AND run.targetVersion=:version AND run.revisionNumber < :number AND run.status NOT IN (:...done)',
+          'run.projectId=:project AND run.targetVersion=:version AND (run.revisionNumber < :number OR (run.revisionNumber = :number AND run.id < :id)) AND run.status NOT IN (:...done)',
           {
             project: run.projectId,
             version: run.targetVersion,
             number: run.revisionNumber,
+            id: run.id,
             done: ['succeeded', 'cancelled'],
           },
         )
@@ -192,7 +216,12 @@ export class BackupWorker {
           target.includeContext,
         );
         this.backups.safePaths(bundle.files.map((f) => f.path));
-        const entries = bundleEntries(bundle, target.includeContext ? 'project' : 'document');
+        bundle.annotations = run.annotations ?? undefined;
+        const entries = bundleEntries(
+          bundle,
+          target.includeContext || bundle.annotations ? 'project' : 'document',
+          target.includeContext,
+        );
         const known = new Set<string>();
         if (target.lastCommitSha) {
           const previous = await this.db.manager.findOne(BackupRun, {
@@ -210,7 +239,12 @@ export class BackupWorker {
               previous.revisionId,
               target.includeContext,
             );
-            for (const entry of bundleEntries(old, target.includeContext ? 'project' : 'document'))
+            old.annotations = previous.annotations ?? undefined;
+            for (const entry of bundleEntries(
+              old,
+              target.includeContext || old.annotations ? 'project' : 'document',
+              target.includeContext,
+            ))
               known.add(gitBlobSha(entry.bytes));
           }
         }
@@ -224,7 +258,7 @@ export class BackupWorker {
           entries,
           head,
           `Typstoria backup revision ${revision.number}\n`,
-          revision.createdAt.toISOString(),
+          (run.annotations ? run.createdAt : revision.createdAt).toISOString(),
           known,
           controller.signal,
         );

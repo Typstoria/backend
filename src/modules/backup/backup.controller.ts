@@ -12,7 +12,7 @@ import {
   UseInterceptors,
   BadRequestException,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiHeader, ApiParam, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiHeader, ApiParam, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { IsBoolean } from 'class-validator';
 import { Transform } from 'class-transformer';
@@ -39,11 +39,18 @@ import {
   GithubStartDto,
 } from './backup.dto';
 class BackupContentsQueryDto {
+  @ApiPropertyOptional({ type: Boolean, default: false })
   @Transform(({ value }: { value: unknown }) =>
     value === 'true' ? true : value === 'false' ? false : value,
   )
   @IsBoolean()
   includeContext = false;
+  @ApiPropertyOptional({ type: Boolean, default: false })
+  @Transform(({ value }: { value: unknown }) =>
+    value === 'true' ? true : value === 'false' ? false : value,
+  )
+  @IsBoolean()
+  includeAnnotations = false;
 }
 @ApiTags('GitHub connection')
 @ApiBearerAuth('bearer')
@@ -112,14 +119,19 @@ export class GithubWebhookController {
 @Controller('projects/:projectId/backup')
 export class BackupController {
   constructor(private readonly backups: BackupService) {}
-  /** Preview the exact file/material scope before enabling backup. Context is excluded by default. */
+  /** Preview files, materials and annotation count before enabling backup. */
   @Get('contents')
   contents(
     @IdParam('projectId') projectId: number,
     @Query() input: BackupContentsQueryDto,
     @Req() req: AuthRequest,
   ): Promise<BackupContentsDto> {
-    return this.backups.contents(req.actor!, projectId, input.includeContext);
+    return this.backups.contents(
+      req.actor!,
+      projectId,
+      input.includeContext,
+      input.includeAnnotations,
+    );
   }
   /** Read the current backup series and last successfully published commit. */
   @Get()
@@ -148,7 +160,7 @@ export class BackupController {
   ): Promise<void> {
     return this.backups.disable(req.actor!, projectId, req.requestId!);
   }
-  /** Queue a selected accepted revision within this backup series; repeated calls return the same run. The worker also discovers accepted revisions automatically. */
+  /** Queue a selected accepted revision within this backup series; repeated calls with unchanged contents return the same run. The worker also discovers accepted revisions automatically. */
   @Post('runs')
   @HttpCode(202)
   createRun(

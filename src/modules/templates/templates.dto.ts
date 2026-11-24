@@ -16,6 +16,9 @@ import { CreateProjectDto } from '../projects/http/projects.dto';
 export class CreateTemplateDto extends CreateProjectDto {
   @ApiProperty(entityIdSchema) @IsInt() @Min(1) @Max(2147483647) revisionId!: number;
   @IsBoolean() includeContext = false;
+  @ApiPropertyOptional({ type: Boolean, default: false })
+  @IsBoolean()
+  includeAnnotations = false;
   @ApiPropertyOptional()
   @ValidateIf((_o, v: unknown) => v !== undefined)
   @IsString()
@@ -70,6 +73,7 @@ export class TemplatePreviewDto {
   includeContext!: boolean;
   entrypoint!: string;
   contextText!: string;
+  annotationCount!: number;
   files!: TemplateFileDto[];
   materials!: TemplateMaterialDto[];
 }

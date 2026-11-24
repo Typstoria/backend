@@ -1,5 +1,5 @@
 import { checkOwnerQuota, publishBlobs } from '../files/infrastructure/owner-quota';
-import { HttpException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, HttpException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource, In, type EntityManager } from 'typeorm';
 import type { UserActor } from '../../common/actor/actor';
 import { requireScope, requireWeb } from '../../common/actor/access-policy';
@@ -18,6 +18,7 @@ import {
   requireIdempotencyKey,
 } from '../projects/domain/idempotency';
 import { reserveProject, writeInitialRevision } from '../projects/infrastructure/create-project';
+import { projectAnnotations, restoreAnnotations } from './project-annotations';
 import type { TextSnapshot } from '../projects/domain/text-changes';
 import { AuditEvent } from '../audit/infrastructure/persistence/entities/audit-event.entity';
 import {
@@ -41,9 +42,11 @@ export class TransferService {
     projectId: number,
     revisionId: number | undefined,
     includeContext: boolean,
+    includeAnnotations = false,
   ): Promise<TransferBundle> {
     requireScope(actor, 'documents:read');
     if (includeContext) requireScope(actor, 'context:read');
+    if (includeAnnotations) requireScope(actor, 'annotations:read');
     const project = await this.projects.ownedProject(this.db.manager, actor, projectId);
     const revision = await this.db.manager.findOneBy(ProjectRevision, {
       id: revisionId ?? project.currentRevisionId,
@@ -91,6 +94,8 @@ export class TransferService {
           bytes: await read(version.blobId),
         });
       }
+    if (includeAnnotations)
+      bundle.annotations = await projectAnnotations(this.db.manager, projectId, snapshot.id);
     validateBundle(bundle);
     return bundle;
   }
@@ -99,9 +104,18 @@ export class TransferService {
     projectId: number,
     revisionId: number | undefined,
     profile: TransferProfile,
+    includeAnnotations: boolean,
   ) {
+    if (profile !== 'project' && includeAnnotations)
+      throw new BadRequestException('Annotations require the project export profile');
     return exportBundle(
-      await this.projectBundle(actor, projectId, revisionId, profile === 'project'),
+      await this.projectBundle(
+        actor,
+        projectId,
+        revisionId,
+        profile === 'project',
+        includeAnnotations,
+      ),
       profile,
     );
   }
@@ -250,6 +264,17 @@ export class TransferService {
         operation === 'projects.import' ? 'import' : 'template',
         operation === 'projects.import' ? 'Imported project' : 'Copied template',
       );
+      if (bundle.annotations?.length) {
+        const revision = await manager.findOneByOrFail(ProjectRevision, { id: result.revisionId });
+        await restoreAnnotations(
+          manager,
+          bundle.annotations,
+          project.id,
+          result.revisionId,
+          revision.snapshotId,
+          actor.userId,
+        );
+      }
       await manager.insert(AuditEvent, {
         projectId: project.id,
         actorId: actor.userId,

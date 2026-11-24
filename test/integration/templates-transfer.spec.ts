@@ -259,6 +259,106 @@ describe('P7 templates, shares and ZIP transfer', () => {
     await client().get(`/api/templates/${t.id}`).auth(other.token, { type: 'bearer' }).expect(404);
     await copy(t.id, other.token).expect(404);
   });
+  it('restores attached, outdated and orphaned comments from a project ZIP and an opted-in template', async () => {
+    await save([
+      { type: 'updateText', fileId: project.mainFileId, content: '= Fixed words' },
+      { type: 'createFile', path: 'old.typ', content: '= Deleted' },
+      { type: 'updateContext', content: 'Editor context' },
+    ]);
+    const old = (await state()).tree.find((file) => file.path === 'old.typ')!;
+    const note = async (fileId: number, quote: string, body: string, start = 2) =>
+      client()
+        .post(`${projectPath()}/annotations`)
+        .auth(token, { type: 'bearer' })
+        .send({
+          revisionId: project.revisionId,
+          anchor: { fileId, start, end: start + quote.length, quote },
+          body,
+        })
+        .expect(201);
+    const fixed = await note(project.mainFileId, 'Fixed', 'Resolved note');
+    await note(project.mainFileId, 'words', 'Outdated note', 8);
+    await note(old.fileId, 'Deleted', 'Orphaned note');
+    await client()
+      .patch(`${projectPath()}/annotations/${fixed.body.id}`)
+      .auth(token, { type: 'bearer' })
+      .send({ expectedAnnotationVersion: 1, status: 'resolved' })
+      .expect(200);
+    await save([
+      { type: 'updateText', fileId: project.mainFileId, content: '= Still Fixed' },
+      { type: 'renameFile', fileId: project.mainFileId, path: 'new.typ' },
+      { type: 'deleteFile', fileId: old.fileId },
+    ]);
+    await save([{ type: 'createFile', path: 'old.typ', content: '= Deleted' }]);
+
+    const exportNotes = (projectId: number, profile: string) =>
+      zipBytes(
+        client()
+          .get(`/api/projects/${projectId}/export`)
+          .auth(token, { type: 'bearer' })
+          .query({ profile, includeAnnotations: true }),
+      );
+    const plain = await importBundle(await exported('project'));
+    expect(plain.annotations).toBeUndefined();
+    const archive = await exportNotes(project.projectId, 'project');
+    const portable = await importBundle(archive);
+    expect(portable.annotations).toMatchObject([
+      { path: 'new.typ', orphaned: false, status: 'resolved' },
+      { path: 'new.typ', orphaned: false, status: 'active' },
+      { path: 'old.typ', orphaned: true },
+    ]);
+    const imported = (await importRequest(archive).expect(201)).body as ProjectCreatedDto;
+    const list = async (id: number) =>
+      (
+        await client()
+          .get(`/api/projects/${id}/annotations`)
+          .auth(token, { type: 'bearer' })
+          .expect(200)
+      ).body.items;
+    expect(await list(imported.projectId)).toMatchObject([
+      { body: 'Orphaned note', position: { state: 'orphaned' } },
+      { body: 'Outdated note', position: { state: 'outdated' } },
+      {
+        body: 'Resolved note',
+        status: 'resolved',
+        fileId: imported.mainFileId,
+        position: { state: 'attached', start: 8 },
+      },
+    ]);
+    expect((await state(imported.projectId)).contextText).toBe('Editor context');
+    expect(
+      (await importBundle(await exportNotes(imported.projectId, 'project'))).annotations,
+    ).toEqual(portable.annotations);
+
+    const annotatedTemplate = await client()
+      .post(`${projectPath()}/template-versions`)
+      .auth(token, { type: 'bearer' })
+      .send({
+        title: 'Annotated template',
+        revisionId: project.revisionId,
+        includeAnnotations: true,
+      })
+      .expect(201);
+    const preview = await client()
+      .get(`/api/templates/${annotatedTemplate.body.id}`)
+      .auth(token, { type: 'bearer' })
+      .expect(200);
+    expect(preview.body).toMatchObject({ annotationCount: 3, contextText: '' });
+    const templateArchive = await zipBytes(
+      client()
+        .get(`/api/templates/${annotatedTemplate.body.id}/download`)
+        .auth(token, { type: 'bearer' }),
+    );
+    expect((await importBundle(templateArchive)).annotations).toEqual(portable.annotations);
+    const cover = await zipBytes(
+      client()
+        .get(`/api/templates/${annotatedTemplate.body.id}/cover-source`)
+        .auth(token, { type: 'bearer' }),
+    );
+    expect((await importBundle(cover)).annotations).toBeUndefined();
+    const copied = await copy(annotatedTemplate.body.id).expect(201);
+    expect(await list(copied.body.projectId)).toHaveLength(3);
+  });
   it('copies explicitly included materials into the recipient tenant with new IDs and no original access', async () => {
     await save([
       { type: 'updateText', fileId: project.mainFileId, content: '= Shared content' },

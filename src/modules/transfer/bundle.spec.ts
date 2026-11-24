@@ -2,13 +2,14 @@ import { deflateRawSync } from 'node:zlib';
 import { zipFixture } from '../../../test/fixtures/materials';
 import { pngResource } from '../../../test/fixtures/resources';
 import {
+  ANNOTATIONS_PATH,
   contentHash,
   exportBundle,
   importBundle,
   MANIFEST_PATH,
   type TransferBundle,
 } from './bundle';
-import { readZip } from './zip';
+import { readZip, writeZip } from './zip';
 
 const source = (): TransferBundle => ({
   directories: ['empty/nested'],
@@ -44,6 +45,27 @@ describe('portable transfer archives', () => {
     const paths = (await readZip(await exportBundle(original, 'document'))).map((e) => e.path);
     expect(paths).toContain(MANIFEST_PATH);
     expect(paths.some((p) => p.includes('materials/'))).toBe(false);
+  });
+  it('refuses missing, changed or undeclared annotation sidecars', async () => {
+    const original = { ...source(), annotations: [] };
+    const entries = await readZip(await exportBundle(original, 'project'));
+    expect((await importBundle(await writeZip(entries))).annotations).toEqual([]);
+    const withoutNotes = entries.filter((entry) => entry.path !== ANNOTATIONS_PATH);
+    await expect(importBundle(await writeZip(withoutNotes))).rejects.toMatchObject({
+      response: { code: 'INVALID_TRANSFER_MANIFEST' },
+    });
+    const changed = entries.map((entry) =>
+      entry.path === ANNOTATIONS_PATH ? { ...entry, bytes: Buffer.from('[{}]') } : entry,
+    );
+    await expect(importBundle(await writeZip(changed))).rejects.toMatchObject({
+      response: { code: 'INVALID_TRANSFER_MANIFEST' },
+    });
+    const wrapped = entries.map((entry) => ({ ...entry, path: `repo-commit/${entry.path}` }));
+    await expect(
+      importBundle(
+        await writeZip([...wrapped, { path: 'outside.typ', bytes: Buffer.from('Hidden') }]),
+      ),
+    ).rejects.toThrow();
   });
   it('imports a plain ZIP, demands explicit entrypoint for ambiguity and preserves BOM bytes', async () => {
     const bytes = zipFixture({ 'main.typ': '= Document', 'chapter.typ': '== Chapter' });

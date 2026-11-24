@@ -38,7 +38,7 @@ PEM тримайте поза uploaded source і каталогами, дост�
 ## GitHub: основні запити після налаштування App
 
 1. `GET /api/integrations/github/install-url` видає `installUrl`, `authorizeUrl`, одноразовий `state` на 10 хвилин. Frontend проводить installation/authorization і передає callback-параметри через `POST /api/integrations/github/connect`: `{ "code": "...", "state": "...", "installationId": "12345678" }`. State прив’язаний до того самого web token; installationId і repositoryId — **десяткові рядки**, на відміну від внутрішніх integer IDs.
-2. `GET /api/integrations/github/repositories` дає доступні репозиторії. `GET /api/projects/{projectId}/backup/contents?includeContext=false` показує склад перед публікацією.
+2. `GET /api/integrations/github/repositories` дає доступні репозиторії. `GET /api/projects/{projectId}/backup/contents?includeContext=false&includeAnnotations=false` показує склад і кількість коментарів перед публікацією.
 3. `PUT /api/projects/{projectId}/backup`:
 
    ```json
@@ -46,12 +46,13 @@ PEM тримайте поза uploaded source і каталогами, дост�
      "repositoryId": "12345678",
      "branch": "typstoria/my-document",
      "includeContext": false,
+     "includeAnnotations": false,
      "acknowledgePublicRepository": false,
      "enabled": true
    }
    ```
 
-   Branch має бути новою, з prefix `typstoria/`; наявну remote branch backend не привласнює. Для public repo потрібне явне `acknowledgePublicRepository: true`. При повторному налаштуванні передайте `expectedVersion` із поточного target. Зміна repo/branch починає нову серію; зміна includeContext також потребує нової branch, бо вже опублікована історія залишається в GitHub. Version позначає серію, а enabled toggle не створює нової серії.
+   Branch має бути новою, з prefix `typstoria/`; наявну remote branch backend не привласнює. Для public repo потрібне явне `acknowledgePublicRepository: true`. При повторному налаштуванні передайте `expectedVersion` із поточного target. Зміна repo/branch починає нову серію; зміна includeContext або includeAnnotations також потребує нової branch, бо вже опублікована історія залишається в GitHub. Version позначає серію, а enabled toggle не створює нової серії.
 
 4. Запустіть `npm run worker:backup:dev` (production — `npm run worker:backup`). Worker сам знаходить прийняті ревізії, починаючи з поточної на момент створення серії. Для явного запуску — `POST /api/projects/{projectId}/backup/runs` з `{}` або `{ "revisionId": 12 }`. Повтор повертає ту саму задачу. `GET .../runs/{runId}` показує status, commitSha/commitUrl або errorCode.
 5. При `conflict` backend зупиняє цю серію й не перезаписує чужий commit. Відновіть очікувану remote head або налаштуйте нову branch; після усунення причини можна викликати `POST .../runs/{runId}/retry`. Retry не дозволяє force-push. Failed/conflicted рання ревізія блокує пізніші в тій самій серії.
@@ -59,11 +60,13 @@ PEM тримайте поза uploaded source і каталогами, дост�
 
 ## Склад snapshot та надійність backup
 
-Кожний backup — повне portable дерево прийнятої ревізії у форматі P7: manifest, source/resources; context text і materials додаються лише з `includeContext: true`. Drafts, proposals, annotations, account secrets і внутрішня історія не експортуються. `.github/` paths відхиляються. Спільний transfer limit — 64 MiB. Binary blobs передаються через Git Data API; незмінені blobs повторно не завантажуються.
+Кожний backup — повне portable дерево прийнятої ревізії у форматі P7: manifest, source/resources; context text і materials додаються лише з `includeContext: true`. Коментарі додаються за окремою згодою `includeAnnotations: true`. Черга фіксує їхній стан для поточної прийнятої ревізії. Зміна, закриття або видалення коментаря може створити наступний коміт для тієї ж ревізії. Для старіших ревізій, які ще не мали знімка, бекап зберігає стан документа. Drafts, proposals, account secrets і внутрішня історія не експортуються. `.github/` paths відхиляються. Спільний transfer limit — 64 MiB. Binary blobs передаються через Git Data API; незмінені blobs повторно не завантажуються.
 
 Remote branch оновлюється атомарним GraphQL `updateRefs` із `beforeOid` і `force: false`; перший commit має незалежну історію, наступні — одного попередника з цієї серії. Збережений candidate commit SHA дозволяє відновити результат, якщо remote прийняв commit, а відповідь загубилася. Репозиторій не clone/pull-иться і не використовується як джерело прийнятих локальних змін.
 
 Черга у PostgreSQL: до 200 pending runs загалом, 20 на власника; до 2 running загалом і 1 на проєкт. Worker має lease 180 секунд, execution timeout 120 секунд, до 3 автоматичних спроб для тимчасових помилок. Перед публікацією повторно перевіряються lease, target, власник, GitHub connection, права й privacy repo. Відкликання OAuth, видалення/suspend installation та вилучення repo з installation вимикають backup. Пізня OAuth/refresh відповідь не відновлює скасоване підключення.
+
+Для відновлення завантажте ZIP потрібного коміту або згенеруйте його командою `git archive --format=zip -0 <commit> > project.zip`. Імпортуйте архів у Typstoria, щоб створити новий проєкт зі складом цього коміту. Наявні ліміти ZIP-імпорту можуть бути нижчими за ліміт GitHub-бекапу.
 
 ## Перевірки та межі готовності
 

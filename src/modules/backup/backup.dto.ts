@@ -37,6 +37,9 @@ export class ConfigureBackupDto {
   @IsString() @Matches(/^[1-9]\d{0,18}$/) repositoryId!: string;
   @IsString() @Length(11, 200) branch!: string;
   @IsBoolean() includeContext = false;
+  @ApiPropertyOptional({ type: Boolean, default: false })
+  @IsBoolean()
+  includeAnnotations = false;
   @IsBoolean() acknowledgePublicRepository = false;
   @IsBoolean() enabled = true;
   @ApiPropertyOptional()
@@ -53,6 +56,7 @@ export class BackupTargetDto {
   repositoryPrivate!: boolean;
   branch!: string;
   includeContext!: boolean;
+  includeAnnotations!: boolean;
   enabled!: boolean;
   version!: number;
   @ApiProperty({ type: String, nullable: true }) lastCommitSha!: string | null;
@@ -61,9 +65,11 @@ export class BackupTargetDto {
 export class BackupContentsDto {
   revisionId!: number;
   includeContext!: boolean;
+  includeAnnotations!: boolean;
   entrypoint!: string;
   files!: string[];
   materials!: string[];
+  annotationCount!: number;
   sizeBytes!: number;
 }
 export class CreateBackupRunDto {
@@ -83,6 +89,7 @@ export class BackupRunDto {
   repositoryName!: string;
   branch!: string;
   includeContext!: boolean;
+  includeAnnotations!: boolean;
   @ApiProperty({ enum: ['queued', 'running', 'succeeded', 'failed', 'conflict', 'cancelled'] })
   status!: string;
   attempts!: number;
