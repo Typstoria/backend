@@ -6,17 +6,41 @@ on:
 permissions:
   contents: read
 
+env:
+  NODE_ENV: test
+  DATABASE_URL: postgresql://typstoria:integration_only@127.0.0.1:5432/typstoria_test
+  SWAGGER_ENABLED: 'true'
+  MAIL_FROM: tests@example.test
+  MAILJET_API_KEY: test-only-api-key
+  MAILJET_SECRET_KEY: test-only-secret-key
+  IMAGE: ghcr.io/typstoria/backend:sha-${{ github.sha }}
+
 concurrency:
   group: typstoria-backend-image
   cancel-in-progress: false
 
 jobs:
-  build:
+  quality:
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Install native PDF test dependencies
+        run: |
+          if ! command -v bwrap >/dev/null || ! command -v pdftotext >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends bubblewrap poppler-utils
+          fi
+      - run: npm run check
+
+  integration:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
     services:
       postgres:
         image: postgres:16-alpine@sha256:a5074487380d4e686036ce61ed6f2d363939ae9a0c40123d1a9e3bb3a5f344b4
@@ -27,14 +51,6 @@ jobs:
         ports:
           - 5432:5432
         options: --health-cmd "pg_isready -U typstoria -d typstoria_test" --health-interval 5s --health-timeout 5s --health-retries 10
-    env:
-      NODE_ENV: test
-      DATABASE_URL: postgresql://typstoria:integration_only@127.0.0.1:5432/typstoria_test
-      SWAGGER_ENABLED: 'true'
-      MAIL_FROM: tests@example.test
-      MAILJET_API_KEY: test-only-api-key
-      MAILJET_SECRET_KEY: test-only-secret-key
-      IMAGE: ghcr.io/typstoria/backend:sha-${{ github.sha }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -42,9 +58,30 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - run: npm run check
+      - name: Install native PDF test dependencies
+        run: |
+          if ! command -v bwrap >/dev/null || ! command -v pdftotext >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends bubblewrap poppler-utils
+          fi
       - run: npm run migration:run
       - run: npm run test:integration
+
+  image:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine@sha256:a5074487380d4e686036ce61ed6f2d363939ae9a0c40123d1a9e3bb3a5f344b4
+        env:
+          POSTGRES_USER: typstoria
+          POSTGRES_PASSWORD: integration_only
+          POSTGRES_DB: typstoria_test
+        ports:
+          - 5432:5432
+        options: --health-cmd "pg_isready -U typstoria -d typstoria_test" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
       - uses: docker/build-push-action@v6
         with:
@@ -53,10 +90,12 @@ jobs:
           platforms: linux/amd64
           tags: ${{ env.IMAGE }}
           labels: org.opencontainers.image.source=https://github.com/Typstoria/backend
-      - name: Check the runtime image on local CI services
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,scope=backend,mode=max
+      - name: Check runtime migrations and readiness
         run: |
           docker run --rm --network host -e DATABASE_URL "$IMAGE" \
-            node node_modules/typeorm/cli.js migration:show -d dist/infrastructure/database/data-source.js
+            node node_modules/typeorm/cli.js migration:run -d dist/infrastructure/database/data-source.js
           container=$(docker run -d --network host -e PORT=13000 -e NODE_ENV -e DATABASE_URL \
             -e MAIL_FROM -e MAILJET_API_KEY -e MAILJET_SECRET_KEY "$IMAGE")
           trap 'docker logs "$container"; docker rm -f "$container" >/dev/null' EXIT
@@ -67,9 +106,29 @@ jobs:
             sleep 1
           done
           exit 1
+      - run: docker save "$IMAGE" | gzip -1 > backend-image.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: backend-image
+          path: backend-image.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  publish_image:
+    needs: [quality, integration, image]
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: backend-image
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - run: docker push "$IMAGE"
+      - run: |
+          docker load -i backend-image.tar.gz
+          docker push "$IMAGE"
