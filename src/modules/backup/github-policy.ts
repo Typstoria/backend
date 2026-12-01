@@ -12,6 +12,7 @@ export function backupBranch(value: string, existing = false): string {
     !value ||
     value === '@' ||
     value.startsWith('-') ||
+    // eslint-disable-next-line no-control-regex -- Git ref names reject ASCII control characters.
     /[\x00-\x20\x7f~^:?*[\\]/.test(value) ||
     value.includes('@{') ||
     (!existing && !/^typstoria\/[A-Za-z0-9._/-]+$/.test(value)) ||
