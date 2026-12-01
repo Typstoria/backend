@@ -1,0 +1,75 @@
+name: Build backend image
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: typstoria-backend-image
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    services:
+      postgres:
+        image: postgres:16-alpine@sha256:a5074487380d4e686036ce61ed6f2d363939ae9a0c40123d1a9e3bb3a5f344b4
+        env:
+          POSTGRES_USER: typstoria
+          POSTGRES_PASSWORD: integration_only
+          POSTGRES_DB: typstoria_test
+        ports:
+          - 5432:5432
+        options: --health-cmd "pg_isready -U typstoria -d typstoria_test" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://typstoria:integration_only@127.0.0.1:5432/typstoria_test
+      SWAGGER_ENABLED: 'true'
+      MAIL_FROM: tests@example.test
+      MAILJET_API_KEY: test-only-api-key
+      MAILJET_SECRET_KEY: test-only-secret-key
+      IMAGE: ghcr.io/typstoria/backend:sha-${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm run migration:run
+      - run: npm run test:integration
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          platforms: linux/amd64
+          tags: ${{ env.IMAGE }}
+          labels: org.opencontainers.image.source=https://github.com/Typstoria/backend
+      - name: Check the runtime image on local CI services
+        run: |
+          docker run --rm --network host -e DATABASE_URL "$IMAGE" \
+            node node_modules/typeorm/cli.js migration:show -d dist/infrastructure/database/data-source.js
+          container=$(docker run -d --network host -e PORT=13000 -e NODE_ENV -e DATABASE_URL \
+            -e MAIL_FROM -e MAILJET_API_KEY -e MAILJET_SECRET_KEY "$IMAGE")
+          trap 'docker logs "$container"; docker rm -f "$container" >/dev/null' EXIT
+          for attempt in {1..20}; do
+            if curl -fsS --max-time 2 http://127.0.0.1:13000/health/ready; then
+              exit 0
+            fi
+            sleep 1
+          done
+          exit 1
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - run: docker push "$IMAGE"
