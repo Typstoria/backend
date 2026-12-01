@@ -200,7 +200,38 @@ export class BackupWorker {
         await this.finish(run, target, token, run.commitSha);
         return;
       }
-      const expected = run.commitSha ? run.parentSha : target.lastCommitSha;
+      let expected = run.commitSha ? run.parentSha : target.lastCommitSha;
+      let destination: { path: string; baseTree: string } | undefined;
+      if (target.directory && !run.commitSha) {
+        if (!head) throw new GithubError('REMOTE_DIVERGED');
+        const current = await this.github.projectTree(
+          installationToken,
+          repository.full_name,
+          head,
+          target.directory,
+          controller.signal,
+        );
+        const previous =
+          target.lastCommitSha === head
+            ? current
+            : target.lastCommitSha
+              ? await this.github.projectTree(
+                  installationToken,
+                  repository.full_name,
+                  target.lastCommitSha,
+                  target.directory,
+                  controller.signal,
+                )
+              : undefined;
+        if (
+          current.entry?.sha !== previous?.entry?.sha ||
+          (current.entry && current.entry.type !== 'tree') ||
+          (target.lastCommitSha && !previous?.entry)
+        )
+          throw new GithubError('REMOTE_DIVERGED');
+        expected = head;
+        destination = { path: target.directory, baseTree: current.root };
+      }
       if (head !== expected) throw new GithubError('REMOTE_DIVERGED');
       let commit = run.commitSha;
       if (!commit) {
@@ -261,6 +292,7 @@ export class BackupWorker {
           (run.annotations ? run.createdAt : revision.createdAt).toISOString(),
           known,
           controller.signal,
+          destination,
         );
         const saved = await this.db.manager.update(
           BackupRun,

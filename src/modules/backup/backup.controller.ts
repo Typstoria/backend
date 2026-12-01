@@ -6,14 +6,25 @@ import {
   Headers,
   HttpCode,
   Post,
+  Param,
   Put,
   Query,
   Req,
+  Res,
   UseInterceptors,
   BadRequestException,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiHeader, ApiParam, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiHeader,
+  ApiOkResponse,
+  ApiParam,
+  ApiPropertyOptional,
+  ApiTags,
+  getSchemaPath,
+} from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
+import type { Response } from 'express';
 import { IsBoolean } from 'class-validator';
 import { Transform } from 'class-transformer';
 import { IdParam } from '../../common/ids/parse-id.pipe';
@@ -33,6 +44,7 @@ import {
   ConfigureBackupDto,
   ConnectGithubDto,
   CreateBackupRunDto,
+  GithubBranchesDto,
   GithubConnectionDto,
   GithubRepositoriesDto,
   GithubRepositoriesQueryDto,
@@ -85,6 +97,15 @@ export class GithubController {
   ): Promise<GithubRepositoriesDto> {
     return this.connections.repositories(req.actor!, input.page);
   }
+  /** List branches in a repository available to this installation and user. */
+  @Get('repositories/:repositoryId/branches')
+  branches(
+    @Param('repositoryId') repositoryId: string,
+    @Query() input: GithubRepositoriesQueryDto,
+    @Req() req: AuthRequest,
+  ): Promise<GithubBranchesDto> {
+    return this.connections.branches(req.actor!, repositoryId, input.page);
+  }
   /** Disconnect locally and stop future backups; existing GitHub history is retained. */
   @Delete()
   @HttpCode(204)
@@ -135,13 +156,15 @@ export class BackupController {
   }
   /** Read the current backup series and last successfully published commit. */
   @Get()
-  get(
+  @ApiOkResponse({ schema: { allOf: [{ $ref: getSchemaPath(BackupTargetDto) }], nullable: true } })
+  async get(
     @IdParam('projectId') projectId: number,
     @Req() req: AuthRequest,
-  ): Promise<BackupTargetDto | null> {
-    return this.backups.get(req.actor!, projectId);
+    @Res() response: Response,
+  ): Promise<void> {
+    response.json(await this.backups.get(req.actor!, projectId));
   }
-  /** Enable/configure an explicit repository ID and new typstoria/* branch. Existing branches are never adopted. */
+  /** Configure backup in a project directory on an existing branch or at the root of a new dedicated branch. */
   @Put()
   @Throttle({ default: { limit: 10, ttl: 60000 } })
   configure(

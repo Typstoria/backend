@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { gitBlobSha } from '../../src/modules/backup/github-api';
+type TreeEntry = { path: string; sha: string; type: 'blob' | 'tree' };
 export class FakeGithub {
   readonly requests: {
     url: string;
@@ -9,7 +10,7 @@ export class FakeGithub {
   }[] = [];
   readonly refs = new Map<string, string>();
   readonly blobs = new Map<string, Buffer>();
-  readonly trees = new Map<string, { path: string; sha: string }[]>();
+  readonly trees = new Map<string, TreeEntry[]>();
   readonly commits = new Map<string, Record<string, unknown>>();
   readonly published: string[] = [];
   installationAllowed = true;
@@ -56,6 +57,17 @@ export class FakeGithub {
     if (url === 'https://api.github.com/app/installations/100/access_tokens')
       return json({ token: 'ghs-installation-token' });
     if (url === 'https://api.github.com/repositories/5000000000') return json(repo);
+    if (url.includes('/branches?')) return json([...this.refs.keys()].map((name) => ({ name })));
+    const commitId = /\/git\/commits\/([a-f0-9]{40})$/.exec(url)?.[1];
+    if (commitId) {
+      const commit = this.commits.get(commitId);
+      return commit ? json({ tree: { sha: commit.tree } }) : json({}, 404);
+    }
+    const treeId = /\/git\/trees\/([a-f0-9]{40})$/.exec(url)?.[1];
+    if (treeId) {
+      const tree = this.trees.get(treeId);
+      return tree ? json({ tree, truncated: false }) : json({}, 404);
+    }
     const branch = /\/git\/ref\/heads\/(.*)$/.exec(url)?.[1];
     if (branch) {
       const value = this.refs.get(decodeURIComponent(branch));
@@ -69,8 +81,15 @@ export class FakeGithub {
       return json({ sha });
     }
     if (url.endsWith('/git/trees')) {
-      const tree = body.tree as { path: string; sha: string }[];
-      for (const entry of tree) if (!this.blobs.has(entry.sha)) return json({}, 422);
+      const changes = body.tree as TreeEntry[];
+      const base = body.base_tree ? this.trees.get(String(body.base_tree)) : [];
+      if (!base) return json({}, 422);
+      const entries = new Map(base.map((entry) => [entry.path, entry]));
+      for (const entry of changes) {
+        if (!(entry.type === 'tree' ? this.trees : this.blobs).has(entry.sha)) return json({}, 422);
+        entries.set(entry.path, entry);
+      }
+      const tree = [...entries.values()];
       const sha = createHash('sha1').update(JSON.stringify(tree)).digest('hex');
       this.trees.set(sha, tree);
       return json({ sha });
@@ -111,7 +130,14 @@ export class FakeGithub {
   };
   contents(commitSha: string) {
     const commit = this.commits.get(commitSha)!;
-    const tree = this.trees.get(commit.tree as string)!;
-    return new Map(tree.map((entry) => [entry.path, this.blobs.get(entry.sha)!]));
+    const files = new Map<string, Buffer>();
+    const visit = (tree: string, prefix = '') => {
+      for (const entry of this.trees.get(tree)!) {
+        if (entry.type === 'tree') visit(entry.sha, prefix + entry.path + '/');
+        else files.set(prefix + entry.path, this.blobs.get(entry.sha)!);
+      }
+    };
+    visit(String(commit.tree));
+    return files;
   }
 }

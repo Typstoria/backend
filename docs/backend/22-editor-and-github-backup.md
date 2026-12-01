@@ -1,6 +1,6 @@
 # P8: редактор і GitHub backup
 
-Реалізовано backend: тимчасові Tinymist workspaces, REST/WS proxy, outline, preview незбереженого тексту та одностороннє копіювання прийнятих ревізій у GitHub. Реальний GitHub App/репозиторій поки не підключено за рішенням власника проєкту. Frontend використовує редакторські команди через REST. Обробник GitHub OAuth callback залишається окремою роботою.
+Реалізовано backend: тимчасові Tinymist workspaces, REST/WS proxy, outline, preview незбереженого тексту та одностороннє копіювання прийнятих ревізій у GitHub. Реальний GitHub App/репозиторій поки не підключено за рішенням власника проєкту. Frontend використовує редакторські команди через REST. Frontend GitHub має налаштування копії та обробник повернення після підключення.
 
 ## Редактор: короткий сценарій у Swagger
 
@@ -40,6 +40,8 @@
 
 Якщо налаштування GitHub порожні, API стартує, `GET /api/integrations/github` повертає `configured: false`, а backup worker не робить зовнішніх запитів. Для майбутнього реального підключення потрібні всі змінні з `.env.example`: `GITHUB_APP_ID`, `GITHUB_APP_SLUG`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GITHUB_APP_PRIVATE_KEY_PATH`, `GITHUB_TOKEN_ENCRYPTION_KEY`, `GITHUB_WEBHOOK_SECRET`.
 
+Для вебінтерфейсу встановіть **Setup URL** і **Callback URL** GitHub App на `<frontend-origin>/integrations/github/callback`. Вимкніть **Request user authorization (OAuth) during installation**, щоб спочатку отримати ID встановлення через Setup URL, а потім провести авторизацію через Callback URL. **Redirect on update** потрібен для повернення після оновлення доступу до репозиторіїв наявного встановлення.
+
 App потребує repository Contents: read/write і Metadata: read; користувач також повинен мати push-доступ до обраного repo. Використовується GitHub App з user authorization; сервер доводить доступ користувача до installation і перевіряє, що installation належить саме цьому App. Потрібен ініціалізований репозиторій; повністю порожній repo GitHub може відхилити через Git API.
 
 PEM тримайте поза uploaded source і каталогами, доступними sandbox (наприклад `.local/secrets/github-app.pem`, mode 600). Encryption key — 32 випадкові байти в base64url. User/refresh tokens зберігаються AES-256-GCM encrypted і не повертаються API. Installation token короткочасний і обмежений одним repository. Webhook secret — щонайменше 32 символи; URL `/api/integrations/github/webhook`, підпис `X-Hub-Signature-256` перевіряється над точними raw JSON bytes.
@@ -61,7 +63,7 @@ PEM тримайте поза uploaded source і каталогами, дост�
    }
    ```
 
-   Branch має бути новою, з prefix `typstoria/`; наявну remote branch backend не привласнює. Для public repo потрібне явне `acknowledgePublicRepository: true`. При повторному налаштуванні передайте `expectedVersion` із поточного target. Зміна repo/branch починає нову серію; зміна includeContext або includeAnnotations також потребує нової branch, бо вже опублікована історія залишається в GitHub. Version позначає серію, а enabled toggle не створює нової серії.
+   Для наявної гілки передайте `existingBranch: true`. API репозиторіїв повертає `defaultBranch`, а `GET /api/integrations/github/repositories/{id}/branches` повертає доступні гілки. Копія на наявній гілці займає папку `typstoria-project-<id>/`; решта дерева зберігається. Для нової гілки використайте prefix `typstoria/`; копія в ній займає корінь. Для public repo потрібне явне `acknowledgePublicRepository: true`. При повторному налаштуванні передайте `expectedVersion` із поточного target. Зміна repo/branch починає нову серію; зміна includeContext або includeAnnotations також потребує нової branch, бо вже опублікована історія залишається в GitHub. Version позначає серію, а enabled toggle не створює нової серії.
 
 4. Запустіть `npm run worker:backup:dev` (production — `npm run worker:backup`). Worker сам знаходить прийняті ревізії, починаючи з поточної на момент створення серії. Для явного запуску — `POST /api/projects/{projectId}/backup/runs` з `{}` або `{ "revisionId": 12 }`. Повтор повертає ту саму задачу. `GET .../runs/{runId}` показує status, commitSha/commitUrl або errorCode.
 5. При `conflict` backend зупиняє цю серію й не перезаписує чужий commit. Відновіть очікувану remote head або налаштуйте нову branch; після усунення причини можна викликати `POST .../runs/{runId}/retry`. Retry не дозволяє force-push. Failed/conflicted рання ревізія блокує пізніші в тій самій серії.
@@ -71,11 +73,11 @@ PEM тримайте поза uploaded source і каталогами, дост�
 
 Кожний backup — повне portable дерево прийнятої ревізії у форматі P7: manifest, source/resources; context text і materials додаються лише з `includeContext: true`. Коментарі додаються за окремою згодою `includeAnnotations: true`. Черга фіксує їхній стан для поточної прийнятої ревізії. Зміна, закриття або видалення коментаря може створити наступний коміт для тієї ж ревізії. Для старіших ревізій, які ще не мали знімка, бекап зберігає стан документа. Drafts, proposals, account secrets і внутрішня історія не експортуються. `.github/` paths відхиляються. Спільний transfer limit — 64 MiB. Binary blobs передаються через Git Data API; незмінені blobs повторно не завантажуються.
 
-Remote branch оновлюється атомарним GraphQL `updateRefs` із `beforeOid` і `force: false`; перший commit має незалежну історію, наступні — одного попередника з цієї серії. Збережений candidate commit SHA дозволяє відновити результат, якщо remote прийняв commit, а відповідь загубилася. Репозиторій не clone/pull-иться і не використовується як джерело прийнятих локальних змін.
+Remote branch оновлюється атомарним GraphQL `updateRefs` із `beforeOid` і `force: false`; окрема нова гілка має незалежну історію. На наявній гілці бекап додає коміт поверх поточного HEAD і зупиняється при сторонніх змінах у папці проєкту. Збережений candidate commit SHA дозволяє відновити результат, якщо remote прийняв commit, а відповідь загубилася. Репозиторій не clone/pull-иться і не використовується як джерело прийнятих локальних змін.
 
 Черга у PostgreSQL: до 200 pending runs загалом, 20 на власника; до 2 running загалом і 1 на проєкт. Worker має lease 180 секунд, execution timeout 120 секунд, до 3 автоматичних спроб для тимчасових помилок. Перед публікацією повторно перевіряються lease, target, власник, GitHub connection, права й privacy repo. Відкликання OAuth, видалення/suspend installation та вилучення repo з installation вимикають backup. Пізня OAuth/refresh відповідь не відновлює скасоване підключення.
 
-Для відновлення завантажте ZIP потрібного коміту або згенеруйте його командою `git archive --format=zip -0 <commit> > project.zip`. Імпортуйте архів у Typstoria, щоб створити новий проєкт зі складом цього коміту. Наявні ліміти ZIP-імпорту можуть бути нижчими за ліміт GitHub-бекапу.
+Для відновлення з наявної гілки заархівуйте лише папку проєкту командою `git archive --format=zip -0 <commit>:typstoria-project-<id> > project.zip`. Для окремої гілки бекапу завантажте ZIP потрібного коміту або виконайте `git archive --format=zip -0 <commit> > project.zip`. Імпортуйте архів у Typstoria, щоб створити новий проєкт зі складом цього коміту. Наявні ліміти ZIP-імпорту можуть бути нижчими за ліміт GitHub-бекапу.
 
 ## Перевірки та межі готовності
 

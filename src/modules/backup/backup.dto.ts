@@ -25,17 +25,30 @@ export class GithubRepositoryDto {
   id!: string;
   name!: string;
   private!: boolean;
+  defaultBranch!: string;
+}
+export class GithubBranchesDto {
+  items!: string[];
+  @ApiProperty({ type: Number, nullable: true }) nextPage!: number | null;
 }
 export class GithubRepositoriesDto {
   items!: GithubRepositoryDto[];
   @ApiProperty({ type: Number, nullable: true }) nextPage!: number | null;
 }
 export class GithubRepositoriesQueryDto {
-  @Type(() => Number) @IsInt() @Min(1) @Max(10) page = 1;
+  @ApiPropertyOptional({ type: Number, default: 1 })
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(10)
+  page: number = 1;
 }
 export class ConfigureBackupDto {
   @IsString() @Matches(/^[1-9]\d{0,18}$/) repositoryId!: string;
-  @IsString() @Length(11, 200) branch!: string;
+  @IsString() @Length(1, 200) branch!: string;
+  @ApiPropertyOptional({ type: Boolean, default: false })
+  @IsBoolean()
+  existingBranch?: boolean = false;
   @IsBoolean() includeContext = false;
   @ApiPropertyOptional({ type: Boolean, default: false })
   @IsBoolean()
@@ -55,6 +68,7 @@ export class BackupTargetDto {
   repositoryName!: string;
   repositoryPrivate!: boolean;
   branch!: string;
+  @ApiProperty({ type: String, nullable: true }) directory!: string | null;
   includeContext!: boolean;
   includeAnnotations!: boolean;
   enabled!: boolean;

@@ -73,7 +73,8 @@ export class BackupService {
     requestId: string,
   ): Promise<BackupTargetDto> {
     requireWeb(actor);
-    backupBranch(input.branch);
+    backupBranch(input.branch, input.existingBranch);
+    const directory = input.existingBranch ? `typstoria-project-${projectId}` : null;
     await this.projects.ownedProject(this.db.manager, actor, projectId);
     let credentials: Awaited<ReturnType<GithubConnections['credentials']>>,
       repository: Awaited<ReturnType<GithubApi['repository']>>;
@@ -101,13 +102,29 @@ export class BackupService {
     const same =
       existing?.repositoryId === repository.id &&
       existing.branch === input.branch &&
+      existing.directory === directory &&
       existing.installationId === credentials.connection.installationId;
     if (!existing || !same) {
       const token = await this.github.installationToken(
         credentials.connection.installationId!,
         repository.id,
       );
-      if ((await this.github.head(token, repository.full_name, input.branch)) !== null)
+      const head = await this.github.head(token, repository.full_name, input.branch);
+      if (directory && !head)
+        throw new ConflictException({
+          code: 'BACKUP_BRANCH_MISSING',
+          message: 'Choose an existing branch',
+        });
+      if (
+        directory &&
+        head &&
+        (await this.github.projectTree(token, repository.full_name, head, directory)).entry
+      )
+        throw new ConflictException({
+          code: 'BACKUP_DIRECTORY_EXISTS',
+          message: 'Choose a branch without this project directory',
+        });
+      if (!directory && head)
         throw new ConflictException({
           code: 'BACKUP_BRANCH_EXISTS',
           message: 'Choose a new dedicated backup branch',
@@ -131,6 +148,7 @@ export class BackupService {
       const sameDestination =
         target?.repositoryId === repository.id &&
         target.branch === input.branch &&
+        target.directory === directory &&
         target.installationId === connection.installationId;
       const changed =
         !!target &&
@@ -169,6 +187,7 @@ export class BackupService {
           repositoryName: repository.full_name,
           repositoryPrivate: repository.private,
           branch: input.branch,
+          directory,
           includeContext: input.includeContext,
           includeAnnotations: input.includeAnnotations,
           publicAcknowledged: input.acknowledgePublicRepository,
@@ -427,6 +446,7 @@ export class BackupService {
       repositoryName: row.repositoryName,
       repositoryPrivate: row.repositoryPrivate,
       branch: row.branch,
+      directory: row.directory,
       includeContext: row.includeContext,
       includeAnnotations: row.includeAnnotations,
       enabled: row.enabled,

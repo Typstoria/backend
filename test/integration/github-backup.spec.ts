@@ -162,6 +162,97 @@ describe('P8 GitHub App and one-way backup through controlled HTTP', () => {
     ])
       delete process.env[key];
   });
+  it('backs up a project directory on the default branch and preserves separate repository changes', async () => {
+    const github = app.get(GithubApi);
+    const repository = 'owner/backup';
+    const install = 'ghs-installation-token';
+    const directory = `typstoria-project-${project.projectId}`;
+    const date = '2026-11-23T00:00:00Z';
+    const seed = await github.commit(
+      install,
+      repository,
+      [{ path: 'README.md', bytes: Buffer.from('Repository README') }],
+      null,
+      'seed',
+      date,
+      new Set(),
+    );
+    remote.refs.set('main', seed);
+    await configure({ branch: 'main', existingBranch: true });
+    const repositoryList = await http()
+      .get('/api/integrations/github/repositories')
+      .auth(token, { type: 'bearer' })
+      .expect(200);
+    expect(repositoryList.body.items[0]).toMatchObject({ defaultBranch: 'main' });
+    await http()
+      .get('/api/integrations/github/repositories/5000000000/branches')
+      .auth(token, { type: 'bearer' })
+      .expect(200, { items: ['main'], nextPage: null });
+    const first = await run();
+    await worker.process(first.id);
+    expect((await status(first.id)).body.status).toBe('succeeded');
+    const firstCommit = remote.refs.get('main')!;
+    expect(remote.commits.get(firstCommit)?.parents).toEqual([seed]);
+    expect(remote.contents(firstCommit).get('README.md')).toEqual(Buffer.from('Repository README'));
+    expect(remote.contents(firstCommit).has(directory + '/main.typ')).toBe(true);
+
+    const root = String(remote.commits.get(firstCommit)!.tree);
+    const tree = remote.trees.get(root)!;
+    const changedReadme = Buffer.from('Independent README edit');
+    const editedRoot = await github.commit(
+      install,
+      repository,
+      [{ path: 'README.md', bytes: changedReadme }],
+      firstCommit,
+      'edit readme',
+      date,
+      new Set(),
+    );
+    const readmeObject = remote.trees.get(String(remote.commits.get(editedRoot)!.tree))![0]!;
+    remote.trees.set(
+      editedRoot,
+      tree.map((entry) => (entry.path === 'README.md' ? readmeObject : entry)),
+    );
+    remote.commits.set(editedRoot, { ...remote.commits.get(editedRoot)!, tree: editedRoot });
+    remote.refs.set('main', editedRoot);
+    await save('= Updated backup');
+    const second = await run();
+    await worker.process(second.id);
+    expect((await status(second.id)).body.status).toBe('succeeded');
+    const latest = remote.refs.get('main')!;
+    expect(remote.commits.get(latest)?.parents).toEqual([editedRoot]);
+    expect(remote.contents(latest).get('README.md')).toEqual(changedReadme);
+    expect(remote.contents(latest).get(directory + '/main.typ')).toEqual(
+      Buffer.from('= Updated backup'),
+    );
+
+    const external = await github.commit(
+      install,
+      repository,
+      [{ path: 'main.typ', bytes: Buffer.from('External edit inside the backup') }],
+      latest,
+      'edit project',
+      date,
+      new Set(),
+      undefined,
+      { path: directory, baseTree: String(remote.commits.get(latest)!.tree) },
+    );
+    remote.refs.set('main', external);
+    await save('= Unpublished revision');
+    const third = await run();
+    await worker.process(third.id);
+    expect((await status(third.id)).body.status).toBe('conflict');
+    expect(remote.refs.get('main')).toBe(external);
+  });
+
+  it('returns JSON null before a backup target has been configured', async () => {
+    const result = await http()
+      .get(path())
+      .auth(token, { type: 'bearer' })
+      .expect('Content-Type', /application\/json/)
+      .expect(200);
+    expect(result.body).toBeNull();
+  });
   it('binds OAuth state to its owner/web credential and installation, consumes state once and encrypts tokens', async () => {
     const begin = await start(),
       other = await account();
@@ -209,7 +300,7 @@ describe('P8 GitHub App and one-way backup through controlled HTTP', () => {
           .auth(token, { type: 'bearer' })
           .expect(200)
       ).body.items,
-    ).toEqual([{ id: '5000000000', name: 'owner/backup', private: true }]);
+    ).toEqual([{ id: '5000000000', name: 'owner/backup', private: true, defaultBranch: 'main' }]);
     remote.installationAllowed = false;
     const next = await start();
     await http()

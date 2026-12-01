@@ -47,13 +47,21 @@ export class GithubApi {
       });
     return settings;
   }
+  get callbackUrl(): string {
+    return new URL('/integrations/github/callback', this.config.publicWebUrl).href;
+  }
   async exchange(code: string): Promise<GithubTokens> {
     const c = this.settings();
     const result = await this.request(
       'https://github.com/login/oauth/access_token',
       undefined,
       'POST',
-      { client_id: c.clientId, client_secret: c.clientSecret, code },
+      {
+        client_id: c.clientId,
+        client_secret: c.clientSecret,
+        code,
+        redirect_uri: this.callbackUrl,
+      },
     );
     const parsed = tokens.safeParse(result);
     if (!parsed.success) throw new GithubError('GITHUB_AUTH_REVOKED');
@@ -124,6 +132,12 @@ export class GithubApi {
       );
     return result.repositories;
   }
+  async branches(token: string, repository: string, page: number) {
+    return z
+      .array(z.object({ name: z.string().min(1) }))
+      .parse(await this.rest(`/repos/${repository}/branches?per_page=100&page=${page}`, token))
+      .map((branch) => branch.name);
+  }
   async repository(token: string, installationId: string, id: string): Promise<GithubRepository> {
     // Installation membership and the user's own write permission are independent checks.
     const installationToken = await this.installationToken(installationId, id);
@@ -167,6 +181,42 @@ export class GithubApi {
     if (result === null) return null;
     return z.object({ object: z.object({ sha }) }).parse(result).object.sha;
   }
+  async projectTree(
+    token: string,
+    repository: string,
+    commit: string,
+    path: string,
+    signal?: AbortSignal,
+  ) {
+    const root = z
+      .object({ tree: z.object({ sha }) })
+      .parse(
+        await this.rest(
+          `/repos/${repository}/git/commits/${commit}`,
+          token,
+          'GET',
+          undefined,
+          false,
+          signal,
+        ),
+      ).tree.sha;
+    const entries = z
+      .object({
+        tree: z.array(z.object({ path: z.string(), sha, type: z.string() })),
+        truncated: z.literal(false),
+      })
+      .parse(
+        await this.rest(
+          `/repos/${repository}/git/trees/${root}`,
+          token,
+          'GET',
+          undefined,
+          false,
+          signal,
+        ),
+      ).tree;
+    return { root, entry: entries.find((entry) => entry.path === path) };
+  }
   async commit(
     token: string,
     repository: string,
@@ -176,6 +226,7 @@ export class GithubApi {
     date: string,
     known: ReadonlySet<string>,
     signal?: AbortSignal,
+    destination?: { path: string; baseTree: string },
   ): Promise<string> {
     const unique = new Map<string, Buffer>();
     for (const entry of entries) {
@@ -218,6 +269,21 @@ export class GithubApi {
         signal,
       ),
     );
+    const root = destination
+      ? z.object({ sha }).parse(
+          await this.rest(
+            `/repos/${repository}/git/trees`,
+            token,
+            'POST',
+            {
+              base_tree: destination.baseTree,
+              tree: [{ path: destination.path, mode: '040000', type: 'tree', sha: tree.sha }],
+            },
+            false,
+            signal,
+          ),
+        )
+      : tree;
     const author = { name: 'Typstoria', email: 'backup@typstoria.invalid', date };
     return z
       .object({ sha })
@@ -226,7 +292,7 @@ export class GithubApi {
           `/repos/${repository}/git/commits`,
           token,
           'POST',
-          { tree: tree.sha, message, parents: parent ? [parent] : [], author, committer: author },
+          { tree: root.sha, message, parents: parent ? [parent] : [], author, committer: author },
           false,
           signal,
         ),

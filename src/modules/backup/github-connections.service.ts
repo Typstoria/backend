@@ -33,7 +33,11 @@ export class GithubConnections {
       });
       await manager.save(GithubConnection, row);
     });
-    const query = new URLSearchParams({ client_id: settings.clientId, state });
+    const query = new URLSearchParams({
+      client_id: settings.clientId,
+      state,
+      redirect_uri: this.github.callbackUrl,
+    });
     return {
       installUrl: `https://github.com/apps/${encodeURIComponent(settings.slug)}/installations/new?state=${state}`,
       authorizeUrl: `https://github.com/login/oauth/authorize?${query}`,
@@ -122,9 +126,31 @@ export class GithubConnections {
       return {
         items: items
           .filter((repo) => repo.permissions?.push || repo.permissions?.admin)
-          .map((repo) => ({ id: repo.id, name: repo.full_name, private: repo.private })),
+          .map((repo) => ({
+            id: repo.id,
+            name: repo.full_name,
+            private: repo.private,
+            defaultBranch: repo.default_branch,
+          })),
         nextPage: items.length === 100 && page < 10 ? page + 1 : null,
       };
+    } catch (error) {
+      throw this.httpError(error);
+    }
+  }
+  async branches(actor: UserActor, repositoryId: string, page: number) {
+    requireWeb(actor);
+    if (!/^[1-9]\d{0,18}$/.test(repositoryId) || !Number.isSafeInteger(Number(repositoryId)))
+      throw new BadRequestException('Invalid repository ID');
+    try {
+      const { connection, token } = await this.credentials(actor.userId);
+      const repository = await this.github.repository(
+        token,
+        connection.installationId!,
+        repositoryId,
+      );
+      const items = await this.github.branches(token, repository.full_name, page);
+      return { items, nextPage: items.length === 100 && page < 10 ? page + 1 : null };
     } catch (error) {
       throw this.httpError(error);
     }

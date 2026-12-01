@@ -6,19 +6,22 @@ export const githubId = (value: number | string): string => {
     throw new Error('Invalid GitHub ID');
   return id;
 };
-export function backupBranch(value: string): string {
+export function backupBranch(value: string, existing = false): string {
   if (
     value.length > 200 ||
-    !value.startsWith('typstoria/') ||
-    !/^typstoria\/[A-Za-z0-9._/-]+$/.test(value) ||
+    !value ||
+    value === '@' ||
+    value.startsWith('-') ||
+    /[\x00-\x20\x7f~^:?*[\\]/.test(value) ||
+    value.includes('@{') ||
+    (!existing && !/^typstoria\/[A-Za-z0-9._/-]+$/.test(value)) ||
     value.includes('..') ||
     value.endsWith('.') ||
     value.split('/').some((s) => !s || s.startsWith('.') || s.endsWith('.lock'))
   )
     throw new BadRequestException({
       code: 'INVALID_BACKUP_BRANCH',
-      message:
-        'Use a dedicated typstoria/<name> branch without traversal, empty or reserved ref segments',
+      message: 'Use a valid existing branch or a dedicated typstoria/<name> branch',
     });
   return value;
 }

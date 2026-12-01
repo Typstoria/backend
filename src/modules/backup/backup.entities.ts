@@ -65,6 +65,7 @@ export class BackupTarget {
   @Column({ name: 'repository_name', type: 'varchar', length: 300 }) repositoryName!: string;
   @Column({ name: 'repository_private', type: 'boolean' }) repositoryPrivate!: boolean;
   @Column({ type: 'varchar', length: 200 }) branch!: string;
+  @Column({ type: 'varchar', length: 100, nullable: true }) directory!: string | null;
   @Column({ name: 'include_context', type: 'boolean', default: false }) includeContext!: boolean;
   @Column({ name: 'include_annotations', type: 'boolean', default: false })
   includeAnnotations!: boolean;
