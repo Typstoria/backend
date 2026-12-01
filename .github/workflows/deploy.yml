@@ -2,6 +2,11 @@ name: Build backend image
 
 on:
   workflow_dispatch:
+    inputs:
+      deploy_to_vps:
+        description: Deploy the verified image to the VPS
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -10,6 +15,7 @@ env:
   NODE_ENV: test
   DATABASE_URL: postgresql://typstoria:integration_only@127.0.0.1:5432/typstoria_test
   SWAGGER_ENABLED: 'true'
+  MATERIAL_PDF_RUNNER: linux
   MAIL_FROM: tests@example.test
   MAILJET_API_KEY: test-only-api-key
   MAILJET_SECRET_KEY: test-only-secret-key
@@ -108,6 +114,8 @@ jobs:
   publish_image:
     needs: [quality, integration, image]
     runs-on: ubuntu-latest
+    outputs:
+      digest: ${{ steps.registry.outputs.digest }}
     permissions:
       packages: write
     steps:
@@ -119,6 +127,42 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - run: |
+      - id: registry
+        run: |
           docker load -i backend-image.tar.gz
           docker push "$IMAGE"
+          digest=$(docker buildx imagetools inspect "$IMAGE" --format '{{json .Manifest.Digest}}' | jq -er .)
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    if: github.ref == 'refs/heads/main' && inputs.deploy_to_vps
+    needs: publish_image
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Publish release
+        env:
+          VPS_HOST: ${{ vars.VPS_HOST }}
+          VPS_USER: ${{ vars.VPS_USER }}
+          VPS_KNOWN_HOSTS: ${{ vars.VPS_KNOWN_HOSTS }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          IMAGE_DIGEST: ${{ needs.publish_image.outputs.digest }}
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          : "${VPS_HOST:?}" "${VPS_USER:?}" "${VPS_KNOWN_HOSTS:?}" "${VPS_SSH_KEY:?}"
+          [[ "$IMAGE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          [[ "$REGISTRY_USER" =~ ^[A-Za-z0-9_-]+$ ]]
+          umask 077
+          keydir=$(mktemp -d)
+          trap 'rm -rf -- "$keydir"' EXIT
+          printf '%s\n' "$VPS_SSH_KEY" > "$keydir/identity"
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$keydir/known_hosts"
+          printf '%s\n' "$REGISTRY_TOKEN" |
+            ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+              -o UserKnownHostsFile="$keydir/known_hosts" -i "$keydir/identity" \
+              -- "$VPS_USER@$VPS_HOST" deploy-backend "$IMAGE_DIGEST" "$REGISTRY_USER"

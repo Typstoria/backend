@@ -57,7 +57,7 @@ describe('bounded material extraction', () => {
       'EXTRACTION_LIMIT',
     );
   });
-  it('extracts PDF page provenance in the Linux sandbox and reports no text layer', async () => {
+  it('extracts PDF page provenance through the isolated parser and reports no text layer', async () => {
     expect(await extractMaterial(pdfFixture(['First page', 'Second page']), 'pages.pdf')).toEqual([
       { index: 0, text: expect.stringContaining('First page'), page: 1 },
       { index: 1, text: expect.stringContaining('Second page'), page: 2 },

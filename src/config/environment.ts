@@ -45,6 +45,7 @@ const workerEnvironmentSchema = databaseEnvironmentSchema.extend({
     .default('typstoria-tinymist:0.14.6'),
   TINYMIST_BINARY_PATH: z.string().trim().min(1).default('/usr/local/bin/tinymist'),
   EDITOR_WORK_PATH: z.string().trim().min(1).default('.local/editor'),
+  MATERIAL_PDF_RUNNER: z.enum(['docker', 'linux']).default('docker'),
   TYPST_RUNNER: z.enum(['docker', 'linux']).default('docker'),
   TYPST_DOCKER_BINARY_PATH: z.string().trim().min(1).default('docker'),
   TYPST_DOCKER_IMAGE: z
@@ -67,7 +68,7 @@ const workerEnvironmentSchema = databaseEnvironmentSchema.extend({
 const environmentSchema = workerEnvironmentSchema
   .extend({
     HOST: z.string().min(1).default('127.0.0.1'),
-    TRUST_PROXY: z.enum(['false', 'loopback']).default('false'),
+    TRUST_PROXY: z.union([z.enum(['false', 'loopback']), z.ipv4()]).default('false'),
     PORT: z.coerce.number().int().min(1).max(65535).default(3000),
     CORS_ORIGINS: z
       .string()

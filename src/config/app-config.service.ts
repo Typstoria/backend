@@ -76,8 +76,8 @@ export class AppConfigService {
   get host(): string {
     return this.api.HOST;
   }
-  get trustProxy(): false | 'loopback' {
-    return this.api.TRUST_PROXY === 'loopback' ? 'loopback' : false;
+  get trustProxy(): false | string {
+    return this.api.TRUST_PROXY === 'false' ? false : this.api.TRUST_PROXY;
   }
   get port(): number {
     return this.api.PORT;

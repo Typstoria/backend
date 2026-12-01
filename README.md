@@ -196,7 +196,7 @@ compose.yaml                 # лише PostgreSQL
 
 Оновлення схеми й контрактів: [17-simplification.md](docs/backend/17-simplification.md).
 
-Контекстні матеріали та анотації (P6): [контракт і короткий Swagger-сценарій](docs/backend/20-context-and-annotations.md). Для extraction запустіть окремо `npm run worker:extract:dev` (production: `npm run worker:extract`). Linux prerequisites: `bwrap`, `prlimit`, `pdftotext`; оригінали матеріалів зберігаються в приватному blob storage.
+Контекстні матеріали та анотації (P6): [контракт і короткий Swagger-сценарій](docs/backend/20-context-and-annotations.md). Для extraction запустіть окремо `npm run worker:extract:dev` (production: `npm run worker:extract`). Для PDF спершу зберіть образ `docker build -t typstoria-material-pdf:1 deploy/material-pdf`. Оригінали матеріалів зберігаються в приватному blob storage.
 
 Шаблони, поширення та ZIP (P7): [контракт і короткий Swagger-сценарій](docs/backend/21-templates-and-transfer.md). Системні шаблони доступні через `/api/templates/system`; import/copy створюють новий проєкт із ревізією №1.
 

@@ -39,6 +39,7 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+      - run: docker build -t typstoria-material-pdf:1 deploy/material-pdf
       - run: npm run check
       - run: npm run migration:run
       - run: npm run test:integration

@@ -1,0 +1,123 @@
+name: typstoria-backend
+
+x-app: &app
+  image: ${TYPSTORIA_BACKEND_IMAGE:?Set a backend image by digest}
+  user: '${TYPSTORIA_RUNTIME_UID:?Set the sandbox host UID}:${TYPSTORIA_RUNTIME_GID:?Set the sandbox host GID}'
+  env_file: secrets.env
+  init: true
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ['no-new-privileges:true']
+  tmpfs:
+    - /tmp:rw,noexec,nosuid,nodev,size=128m
+  restart: unless-stopped
+  stop_grace_period: 45s
+  volumes:
+    - backend_data:/data
+  depends_on:
+    db:
+      condition: service_healthy
+
+x-sandbox-mounts: &sandbox-mounts
+  - backend_data:/data
+  - /srv/typstoria/sandbox-work:/srv/typstoria/sandbox-work
+  - /home/typstoria-sandbox/engine:/run/typstoria-sandbox:ro
+
+services:
+  db:
+    image: postgres:16-alpine@sha256:a5074487380d4e686036ce61ed6f2d363939ae9a0c40123d1a9e3bb3a5f344b4
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: typstoria
+      POSTGRES_USER: typstoria
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a PostgreSQL password}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, typstoria, -d, typstoria]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  storage:
+    <<: *app
+    user: '0:0'
+    cap_drop: [ALL]
+    cap_add: [CHOWN, FOWNER]
+    env_file: []
+    restart: 'no'
+    volumes:
+      - backend_data:/data
+      - backend_backups:/backups
+    command:
+      - /usr/bin/install
+      - -d
+      - -m
+      - '0700'
+      - -o
+      - '${TYPSTORIA_RUNTIME_UID}'
+      - -g
+      - '${TYPSTORIA_RUNTIME_GID}'
+      - /data/blobs
+      - /data/history
+      - /backups/releases
+
+  migrate:
+    <<: *app
+    restart: 'no'
+    command:
+      - node
+      - node_modules/typeorm/cli.js
+      - migration:run
+      - -d
+      - dist/infrastructure/database/data-source.js
+
+  api:
+    <<: *app
+    ports:
+      - '127.0.0.1:3000:3000'
+    volumes: *sandbox-mounts
+    healthcheck:
+      test:
+        [
+          CMD,
+          node,
+          -e,
+          'fetch("http://127.0.0.1:3000/health/ready").then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))',
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  compile:
+    <<: *app
+    volumes: *sandbox-mounts
+    command: [node, dist/cli/compile-worker.js]
+
+  history:
+    <<: *app
+    command: [node, dist/cli/history-worker.js]
+
+  extract:
+    <<: *app
+    volumes: *sandbox-mounts
+    command: [node, dist/cli/extract-worker.js]
+
+  backup:
+    <<: *app
+    volumes:
+      - backend_data:/data
+      - backend_backups:/backups
+    command: [node, dist/cli/backup-worker.js]
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.57.0/24
+          gateway: 172.30.57.1
+
+volumes:
+  postgres_data:
+  backend_data:
+  backend_backups:

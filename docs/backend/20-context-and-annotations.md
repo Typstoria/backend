@@ -52,7 +52,9 @@ MCP: `stage_material` (до 512 KiB inline), `get_material_version`, `list_mater
 
 Один material ≤10 MiB; snapshot ≤50 матеріалів /128 MiB; owner ≤400 версій /256 MiB включно зі staged та історичними. Версії не мають TTL, оскільки використовуються immutable history/proposals. Коментарів ≤1000 на проєкт, body ≤5000 символів, quote ≤2000, prefix/suffix ≤80.
 
-Extraction працює окремим polling worker через PostgreSQL, без Redis. Claims `SKIP LOCKED`, 60s lease, UUID fencing, recovery після падіння, максимум 3 спроби для тимчасових storage/parser failures. JS parsing — окремий worker thread, heap 128 MiB, timeout 20s, порожній environment. PDF parser — `pdftotext` у Linux bwrap без мережі/home з CPU/address-space/time/output limits; потрібні `/usr/bin/bwrap`, `prlimit`, `pdftotext` і Linux namespaces. Це доповнює compiler prerequisites у [15-compilation.md](15-compilation.md).
+Extraction працює окремим polling worker через PostgreSQL, без Redis. Claims `SKIP LOCKED`, 60s lease, UUID fencing, recovery після падіння, максимум 3 спроби для тимчасових storage/parser failures. JS parsing — окремий worker thread, heap 128 MiB, timeout 20s, порожній environment.
+
+Для PDF збирається окремий образ командою `docker build -t typstoria-material-pdf:1 deploy/material-pdf`. Воркер запускає тимчасовий контейнер Poppler для кожної спроби. Контейнер отримує PDF через stdin і повертає текст через stdout. Він працює без мережі й монтування хостових файлів, під непривілейованим користувачем, з лімітами часу, CPU, пам’яті та розміру витягу. Один образ використовується через Docker на macOS і Linux. Для чинного Linux systemd-розгортання `MATERIAL_PDF_RUNNER=linux` використовує Bubblewrap, `prlimit` і `pdftotext` на хості.
 
 До 2 MiB тексту /2000 chunks /8000 UTF-16 символів на chunk; PDF ≤100 сторінок; CSV/XLSX ≤20000 рядків; XLSX ≤20 аркушів, ≤2000 ZIP entries, ≤16 MiB expanded XML і ≤4 MiB на entry. Архівні traversal, encryption, macros, external links та XML DTD/entities відхиляються. Формули не виконуються: читається cached value, якщо є. Search — bounded literal case-sensitive, ≤50 matches і 4 MiB work budget за запит, із continuation cursor.
 

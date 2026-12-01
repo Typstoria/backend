@@ -27,6 +27,12 @@ describe('environment validation', () => {
     });
   });
 
+  it('trusts only an explicitly configured IPv4 ingress address', () => {
+    expect(validateEnvironment({ ...base, TRUST_PROXY: '172.30.57.1' }).TRUST_PROXY).toBe(
+      '172.30.57.1',
+    );
+  });
+
   it('disables Swagger by default in production', () => {
     expect(
       validateEnvironment({
@@ -71,6 +77,8 @@ describe('environment validation', () => {
     { GIT_BINARY_PATH: ' ' },
     { TYPST_BINARY_PATH: ' ' },
     { COMPILE_WORK_PATH: '' },
+    { TRUST_PROXY: 'true' },
+    { TRUST_PROXY: '172.30.57.0/24' },
     { CORS_ORIGINS: '*' },
     { CORS_ORIGINS: 'https://example.com/path' },
     { CORS_ORIGINS: 'https://user:password@example.com' },
