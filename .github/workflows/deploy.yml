@@ -1,6 +1,8 @@
 name: Build backend image
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       deploy_to_vps:
@@ -136,7 +138,7 @@ jobs:
           printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"
 
   deploy:
-    if: github.ref == 'refs/heads/main' && inputs.deploy_to_vps
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.deploy_to_vps)
     needs: publish_image
     runs-on: ubuntu-latest
     environment: production

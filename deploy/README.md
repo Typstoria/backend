@@ -1,6 +1,6 @@
 # Бекенд Typstoria на VPS
 
-GitHub Actions перевіряє код, працює з тестовою PostgreSQL і перевіряє Docker-образ паралельними jobs. Публікація в GHCR починається після всіх перевірок. Ручний запуск **Build backend image** із `deploy_to_vps=true` передає перевірений digest через SSH.
+GitHub Actions перевіряє код, працює з тестовою PostgreSQL і перевіряє Docker-образ паралельними jobs. Публікація в GHCR починається після всіх перевірок. Після успішних перевірок пуш у `main` передає перевірений digest через SSH і оновлює бекенд на VPS. Для ручного деплою запустіть **Build backend image** з `main` і позначте `deploy_to_vps`.
 
 ## Окремий виконавець
 
