@@ -1,0 +1,36 @@
+name: Prepare the Linux PDF test sandbox
+description: Install Bubblewrap and Poppler and check the PDF sandbox on a hosted runner
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        if ! command -v bwrap >/dev/null || ! command -v pdftotext >/dev/null; then
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends bubblewrap poppler-utils
+        fi
+
+        check_sandbox() {
+          /usr/bin/bwrap --unshare-all --die-with-parent --new-session \
+            --ro-bind /usr /usr --ro-bind /lib /lib --ro-bind /lib64 /lib64 \
+            --proc /proc --dev /dev --tmpfs /tmp -- \
+            /usr/bin/prlimit --as=268435456 --cpu=10 --nproc=32 -- /usr/bin/pdftotext -v
+        }
+        if check_sandbox; then
+          exit 0
+        fi
+
+        # Ubuntu 24.04 restricts user namespaces. Limit the exception to Bubblewrap
+        # on this disposable test runner and keep the actual PDF isolation test.
+        test "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns)" = 1
+        profile=$(mktemp)
+        trap 'rm -f -- "$profile"' EXIT
+        cat > "$profile" <<'APPARMOR'
+        abi <abi/4.0>,
+        include <tunables/global>
+        /usr/bin/bwrap flags=(unconfined) {
+          userns,
+        }
+        APPARMOR
+        sudo apparmor_parser --replace "$profile"
+        check_sandbox

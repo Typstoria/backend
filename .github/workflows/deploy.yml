@@ -30,12 +30,7 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - name: Install native PDF test dependencies
-        run: |
-          if ! command -v bwrap >/dev/null || ! command -v pdftotext >/dev/null; then
-            sudo apt-get update
-            sudo apt-get install -y --no-install-recommends bubblewrap poppler-utils
-          fi
+      - uses: ./.github/actions/pdf-sandbox
       - run: npm run check
 
   integration:
@@ -58,12 +53,7 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - name: Install native PDF test dependencies
-        run: |
-          if ! command -v bwrap >/dev/null || ! command -v pdftotext >/dev/null; then
-            sudo apt-get update
-            sudo apt-get install -y --no-install-recommends bubblewrap poppler-utils
-          fi
+      - uses: ./.github/actions/pdf-sandbox
       - run: npm run migration:run
       - run: npm run test:integration
 
