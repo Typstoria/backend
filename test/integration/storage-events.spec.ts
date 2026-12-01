@@ -335,14 +335,18 @@ describe('P9 owner-wide quotas and project event streams', () => {
     expect(await db.manager.countBy(User, { id: owner.id })).toBe(0);
   }, 90_000);
   it('bounds snapshots independently of accepted revision count', async () => {
-    await db.query(
-      `WITH copies AS (
+    await db.transaction(async (manager) => {
+      await boundedMaintenanceQuery(
+        manager.queryRunner!,
+        `WITH copies AS (
       INSERT INTO project_snapshots(project_id,main_file_id,context_text,manifest_hash)
       SELECT s.project_id,s.main_file_id,s.context_text,s.manifest_hash FROM project_snapshots s JOIN project_revisions r ON r.snapshot_id=s.id CROSS JOIN generate_series(2,$2) WHERE r.id=$1 RETURNING id)
       INSERT INTO snapshot_files(snapshot_id,file_id,project_id,owner_id,normalized_path,blob_id,content_kind,media_type)
       SELECT copies.id,f.file_id,f.project_id,f.owner_id,f.normalized_path,f.blob_id,f.content_kind,f.media_type FROM copies CROSS JOIN snapshot_files f JOIN project_revisions r ON r.snapshot_id=f.snapshot_id WHERE r.id=$1`,
-      [project.revisionId, OWNER_LIMITS.snapshots],
-    );
+        [project.revisionId, OWNER_LIMITS.snapshots],
+      );
+      await boundedMaintenanceQuery(manager.queryRunner!, 'SET CONSTRAINTS ALL IMMEDIATE');
+    });
     const r = await http()
       .post(`/api/projects/${project.projectId}/changes`)
       .auth(token, { type: 'bearer' })
@@ -354,7 +358,7 @@ describe('P9 owner-wide quotas and project event streams', () => {
       .expect(429);
     expect(r.body.error.code).toBe('OWNER_HISTORY_QUOTA');
     expect((await ownerUsage(db.manager, owner.id)).revisions).toBe(1);
-  });
+  }, 90_000);
   it('caps completed compilation metadata as well as pending jobs', async () => {
     await db.query(
       `INSERT INTO compile_jobs(project_id,owner_id,revision_id,snapshot_id,input_manifest_hash,status,finished_at)
