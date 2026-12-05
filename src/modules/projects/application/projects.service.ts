@@ -1,3 +1,6 @@
+import { projectSlugMaxLength, projectSlugPattern } from '../domain/project-slug';
+import { ProjectSlugAlias } from '../infrastructure/persistence/entities/project-slug-alias.entity';
+import { reserveProjectSlug } from '../infrastructure/project-slug-allocation';
 import { reserveProject, writeInitialRevision } from '../infrastructure/create-project';
 import { readMaterials } from '../../context/material-draft';
 import {
@@ -117,6 +120,18 @@ export class ProjectsService {
     return this.projectDto(await this.ownedProject(this.database.manager, actor, projectId));
   }
 
+  async getBySlug(actor: UserActor, slug: string): Promise<ProjectDto> {
+    requireScope(actor, 'projects:read');
+    if (slug.length > projectSlugMaxLength || !projectSlugPattern.test(slug))
+      throw new NotFoundException('Project not found');
+    const alias = await this.database.manager.findOneBy(ProjectSlugAlias, {
+      ownerId: actor.userId,
+      slug,
+    });
+    if (!alias) throw new NotFoundException('Project not found');
+    return this.projectDto(await this.ownedProject(this.database.manager, actor, alias.projectId));
+  }
+
   async list(
     actor: UserActor,
     limit: number,
@@ -161,6 +176,7 @@ export class ProjectsService {
       const project = await this.ownedProject(manager, actor, projectId, true);
       if (project.title === title) return this.projectDto(project);
       project.title = title;
+      project.slug = await reserveProjectSlug(manager, project.ownerId, project.id, title);
       const updated = await manager.save(Project, project);
       await manager.insert(AuditEvent, {
         projectId,
@@ -354,6 +370,7 @@ export class ProjectsService {
           ? { revisionId: project.previewRevisionId, version: project.previewVersion }
           : null,
       title: project.title,
+      slug: project.slug,
       currentRevisionId: project.currentRevisionId,
       createdAt: project.createdAt.toISOString(),
       updatedAt: project.updatedAt.toISOString(),

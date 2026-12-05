@@ -17,6 +17,7 @@ import type { DatabaseEnvironment } from '../../config/environment';
 import { User } from '../../modules/identity/infrastructure/persistence/entities/user.entity';
 import { WebSession } from '../../modules/identity/infrastructure/persistence/entities/web-session.entity';
 import { IdentityChallenge } from '../../modules/identity/infrastructure/persistence/entities/identity-challenge.entity';
+import { ProjectSlugAlias } from '../../modules/projects/infrastructure/persistence/entities/project-slug-alias.entity';
 import { Project } from '../../modules/projects/infrastructure/persistence/entities/project.entity';
 import { IdempotencyRecord } from '../../modules/projects/infrastructure/persistence/entities/idempotency-record.entity';
 import { Blob } from '../../modules/files/infrastructure/persistence/entities/blob.entity';
@@ -48,6 +49,7 @@ export function createDatabaseOptions(
       WebSession,
       IdentityChallenge,
       Project,
+      ProjectSlugAlias,
       IdempotencyRecord,
       Blob,
       FileIdentity,

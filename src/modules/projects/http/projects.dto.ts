@@ -6,6 +6,14 @@ import { parseEntityId } from '../../../common/ids/numeric-id';
 import { entityIdSchema as entityId } from '../../../common/http/entity-id-schema';
 import { PaginationQueryDto } from '../../../common/http/pagination-query.dto';
 
+import { projectSlugMaxLength, projectSlugPattern } from '../domain/project-slug';
+
+const slugSchema = {
+  type: 'string' as const,
+  maxLength: projectSlugMaxLength,
+  pattern: projectSlugPattern.source,
+};
+
 export class CreateProjectDto {
   /** Project title; surrounding whitespace is removed. @example Дипломна робота */
   @ApiProperty({ example: 'Дипломна робота' })
@@ -45,6 +53,9 @@ export class ProjectCreatedDto {
   @ApiProperty(entityId)
   projectId!: number;
 
+  @ApiProperty({ ...slugSchema, required: false })
+  slug?: string;
+
   @ApiProperty(entityId)
   revisionId!: number;
 
@@ -82,6 +93,9 @@ export class ProjectDto {
   id!: number;
 
   title!: string;
+
+  @ApiProperty(slugSchema)
+  slug!: string;
 
   @ApiProperty(entityId)
   currentRevisionId!: number;

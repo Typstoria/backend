@@ -10,6 +10,8 @@ import {
   UpdateDateColumn,
 } from 'typeorm';
 
+import { projectSlugMaxLength } from '../../../domain/project-slug';
+
 @Entity({ name: 'projects' })
 @Index('projects_preview_blob_idx', ['previewBlobId'])
 @Index('projects_preview_revision_idx', ['previewRevisionId'])
@@ -45,6 +47,9 @@ export class Project {
 
   @Column({ type: 'varchar', length: 200 })
   title!: string;
+
+  @Column({ type: 'varchar', length: projectSlugMaxLength })
+  slug!: string;
 
   @Column({ name: 'current_revision_id', type: 'integer' })
   currentRevisionId!: number;

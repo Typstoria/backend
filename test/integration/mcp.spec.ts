@@ -147,6 +147,7 @@ describe('P5 MCP and OAuth integration', () => {
     const config = new AppConfigService(
       validateEnvironment({
         ...process.env,
+        PUBLIC_WEB_URL: origin,
         MCP_PUBLIC_ORIGIN: origin,
         MCP_OAUTH_COOKIE_KEY: randomBytes(32).toString('base64url'),
       }),
@@ -226,6 +227,20 @@ describe('P5 MCP and OAuth integration', () => {
       projects: [{ id: project.projectId, title: 'MCP document' }],
     });
     expect(JSON.stringify(listing.body)).not.toContain(tokens.access_token);
+    const renamed = await http()
+      .patch('/api/projects/' + project.projectId)
+      .set('authorization', auth(web))
+      .send({ title: 'Renamed MCP document' })
+      .expect(200);
+    const resolved = await call(client, 'get_project_by_slug', { slug: project.slug });
+    expect(resolved.structuredContent).toMatchObject({
+      id: project.projectId,
+      slug: renamed.body.slug,
+    });
+    expect(await call(client, 'get_project_by_slug', { slug: another.slug })).toMatchObject({
+      isError: true,
+      content: [{ text: expect.stringContaining('RESOURCE_NOT_FOUND') }],
+    });
     await http()
       .delete('/api/access/connections/' + connection.id)
       .set('authorization', auth(other.token))
@@ -497,7 +512,9 @@ describe('P5 MCP and OAuth integration', () => {
     const page = await browser.fetch(interaction);
     expect(page.status).toBe(200);
     expect(page.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
-    expect(await page.text()).toContain('Allow selected projects');
+    const consentHtml = await page.text();
+    expect(consentHtml).toContain('Дозволити доступ');
+    expect(consentHtml).toContain('const sharesWebOrigin = true;');
     const details = await browser.fetch(interaction + '/details');
     expect(await details.json()).toMatchObject({ name: 'Test desktop', scopes: scopes.split(' ') });
     const approve = (projectIds: number[], overrideOrigin = origin) =>

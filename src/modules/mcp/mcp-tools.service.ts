@@ -18,6 +18,7 @@ import { CompilationsService } from '../compilation/application/compilations.ser
 import { HistoryService } from '../history/application/history.service';
 import { RevisionDiffService } from '../history/application/revision-diff.service';
 import { ProjectUploadsService } from '../projects/application/project-uploads.service';
+import { projectSlugMaxLength, projectSlugPattern } from '../projects/domain/project-slug';
 import { ProjectsService } from '../projects/application/projects.service';
 import { ProposalsService } from '../proposals/application/proposals.service';
 import {
@@ -137,6 +138,13 @@ export class McpToolsService {
       project,
       ['projects:read'],
       ({ projectId }) => this.projects.get(actor, projectId),
+    );
+    tool(
+      'get_project_by_slug',
+      'Find an accessible project by its current or previous URL slug. Use the returned id as projectId for other tools.',
+      { slug: z.string().max(projectSlugMaxLength).regex(projectSlugPattern) },
+      ['projects:read'],
+      ({ slug }) => this.projects.getBySlug(actor, slug),
     );
     tool(
       'list_files',

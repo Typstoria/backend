@@ -295,9 +295,10 @@ export class OAuthService {
         const nonce = randomBytes(24).toString('base64');
         res.setHeader(
           'Content-Security-Policy',
-          `default-src 'none'; script-src 'nonce-${nonce}'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`,
+          `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`,
         );
-        res.type('html').send(consentPage(nonce));
+        const sharesWebOrigin = new URL(this.config.publicWebUrl).origin === this.config.mcpOrigin;
+        res.type('html').send(consentPage(nonce, sharesWebOrigin));
         return;
       }
       const name = (client.clientName?.replace(/\p{Cc}/gu, '').trim() || 'MCP client').slice(

@@ -6,6 +6,7 @@ import {
   Headers,
   HttpCode,
   Patch,
+  Param,
   Post,
   Query,
   Req,
@@ -158,6 +159,13 @@ export class ProjectsController {
     @Req() request: AuthRequest & ContextRequest,
   ): Promise<void> {
     await this.projects.delete(request.actor!, projectId, request.requestId!);
+  }
+
+  /** Resolve the current slug or a previous slug of an owned project. */
+  @Get('by-slug/:slug')
+  @ApiNotFoundResponse({ type: ErrorResponseDto })
+  getBySlug(@Param('slug') slug: string, @Req() request: AuthRequest): Promise<ProjectDto> {
+    return this.projects.getBySlug(request.actor!, slug);
   }
 
   /** Read metadata of an owned project. */

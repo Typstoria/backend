@@ -98,6 +98,7 @@ describe('project lifecycle with PostgreSQL and private local storage', () => {
     const created = result.body as ProjectCreatedDto;
     expect(created).toEqual({
       projectId: expect.any(Number),
+      slug: 'dyplomna-robota',
       revisionId: expect.any(Number),
       revisionNumber: 1,
       mainFileId: expect.any(Number),
@@ -551,6 +552,36 @@ describe('project lifecycle with PostgreSQL and private local storage', () => {
         .countBy({ projectId: created.projectId, action: 'project.renamed' }),
     ).toBe(1);
     expect((await create(key).expect(201)).body).toEqual(created);
+  });
+
+  it('resolves renamed slugs and reserves them across projects for each account', async () => {
+    const getBySlug = (slug: string, accessToken = token) =>
+      client()
+        .get('/api/projects/by-slug/' + slug)
+        .auth(accessToken, { type: 'bearer' });
+    const [first, second] = await Promise.all([
+      create(randomUUID(), token, 'Курсова робота').expect(201),
+      create(randomUUID(), token, 'Курсова робота').expect(201),
+    ]);
+    const projects: ProjectCreatedDto[] = [first.body, second.body];
+    expect(projects.map(({ slug }) => slug).sort()).toEqual(['kursova-robota', 'kursova-robota-2']);
+    const original = projects.find(({ slug }) => slug === 'kursova-robota')!;
+    await getBySlug('kursova-robota', otherToken).expect(404);
+    const otherProject = (await create(randomUUID(), otherToken, 'Курсова робота').expect(201))
+      .body;
+    expect(otherProject.slug).toBe('kursova-robota');
+    const renamed = await rename(original.projectId, 'Дипломна робота').expect(200);
+    expect(renamed.body).toMatchObject({ id: original.projectId, slug: 'dyplomna-robota' });
+    for (const slug of ['kursova-robota', 'dyplomna-robota']) {
+      const resolved = await getBySlug(slug).expect(200);
+      expect(resolved.body).toEqual(renamed.body);
+    }
+    const restored = await rename(original.projectId, 'Курсова робота').expect(200);
+    expect(restored.body.slug).toBe('kursova-robota');
+    await remove(original.projectId).expect(204);
+    await getBySlug('kursova-robota').expect(404);
+    const replacement = (await create(randomUUID(), token, 'Курсова робота').expect(201)).body;
+    expect(replacement.slug).toBe('kursova-robota-3');
   });
 
   it('accepts concurrent renames and keeps the last completed title', async () => {

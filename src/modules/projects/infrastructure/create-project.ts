@@ -6,17 +6,29 @@ import { GitRevisionMapping } from '../../history/infrastructure/persistence/ent
 import { ProjectRevision } from '../../revisions/infrastructure/persistence/entities/project-revision.entity';
 import { writeSnapshot } from '../../revisions/infrastructure/write-snapshot';
 import type { TextSnapshot } from '../domain/text-changes';
+import { reserveProjectSlug } from './project-slug-allocation';
 import { Project } from './persistence/entities/project.entity';
 
 /** Deferred composite FKs allow the complete initial graph to become visible in one transaction. */
 export async function reserveProject(manager: EntityManager, ownerId: number, title: string) {
-  const [row]: { id: number }[] = await manager.query(
-    "SELECT nextval(pg_get_serial_sequence('project_revisions', 'id'))::integer AS id",
+  const [row]: { id: number; revision_id: number }[] = await manager.query(
+    `SELECT nextval(pg_get_serial_sequence('projects', 'id'))::integer AS id,
+            nextval(pg_get_serial_sequence('project_revisions', 'id'))::integer AS revision_id`,
   );
-  const project = await manager.save(
-    Project,
-    manager.create(Project, { ownerId, title, currentRevisionId: row!.id }),
-  );
+  const slug = await reserveProjectSlug(manager, ownerId, row!.id, title);
+  const project = manager.create(Project, {
+    id: row!.id,
+    ownerId,
+    title,
+    slug,
+    currentRevisionId: row!.revision_id,
+  });
+  await manager
+    .createQueryBuilder()
+    .insert()
+    .into(Project, ['id', 'ownerId', 'title', 'slug', 'currentRevisionId'])
+    .values(project)
+    .execute();
   return project;
 }
 export async function writeInitialRevision(
@@ -62,6 +74,7 @@ export async function writeInitialRevision(
   });
   return {
     projectId: project.id,
+    slug: project.slug,
     revisionId: project.currentRevisionId,
     revisionNumber: 1,
     mainFileId: snapshot.mainFileId,
