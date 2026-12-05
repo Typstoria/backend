@@ -9,17 +9,15 @@ export const proposal = { ...project, proposalId: id };
 export const version = z.number().int().min(1).max(100);
 const content = z.string().max(MAX_TEXT_BYTES);
 const path = z.string().min(1).max(1024);
+// Spell out Unicode Cc so JSON Schema consumers can use the pattern without flags.
+// eslint-disable-next-line no-control-regex
+const noControlCharacters = /^[^\u0000-\u001f\u007f-\u009f]+$/;
 export const changeBatch = {
-  summary: z
-    .string()
-    .trim()
-    .min(1)
-    .max(500)
-    .regex(/^\P{Cc}+$/u)
-    .optional(),
+  summary: z.string().trim().min(1).max(500).regex(noControlCharacters).optional(),
   operations: z
     .array(
-      z.discriminatedUnion('type', [
+      // Unique type literals keep the branches disjoint. Publish anyOf for ChatGPT.
+      z.union([
         z.strictObject({ type: z.literal('createDirectory'), path }),
         z.strictObject({ type: z.literal('renameDirectory'), path, newPath: path }),
         z.strictObject({ type: z.literal('deleteDirectory'), path }),
@@ -34,23 +32,13 @@ export const changeBatch = {
         z.strictObject({
           type: z.literal('attachMaterial'),
           versionId: id,
-          name: z
-            .string()
-            .min(1)
-            .max(255)
-            .regex(/^\P{Cc}+$/u)
-            .optional(),
+          name: z.string().min(1).max(255).regex(noControlCharacters).optional(),
         }),
         z.strictObject({
           type: z.literal('replaceMaterial'),
           materialId: id,
           versionId: id,
-          name: z
-            .string()
-            .min(1)
-            .max(255)
-            .regex(/^\P{Cc}+$/u)
-            .optional(),
+          name: z.string().min(1).max(255).regex(noControlCharacters).optional(),
         }),
         z.strictObject({ type: z.literal('removeMaterial'), materialId: id }),
         z.strictObject({

@@ -291,8 +291,17 @@ describe('P5 MCP and OAuth integration', () => {
     }
     const token = await oauthToken();
     const client = await connect(token.access_token);
-    const names = (await client.listTools()).tools.map((tool) => tool.name);
-    expect(names).toContain('create_proposal');
+    const { tools } = await client.listTools();
+    const names = tools.map((tool) => tool.name);
+    for (const name of ['create_proposal', 'update_proposal']) {
+      const schema = tools.find((tool) => tool.name === name)?.inputSchema;
+      expect(schema).toMatchObject({
+        properties: {
+          operations: { items: { anyOf: expect.any(Array) } },
+        },
+      });
+      expect(JSON.stringify(schema)).not.toContain('"oneOf"');
+    }
     expect(names).toContain('get_compiler_catalog');
     const catalog = await call(client, 'get_compiler_catalog', {});
     expect(catalog.isError).not.toBe(true);
