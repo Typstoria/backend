@@ -21,9 +21,19 @@ export function consentPage(nonce: string, sharesWebOrigin: boolean): string {
   .sign-in { display: inline-block; text-decoration: none; }
   fieldset { min-width: 0; padding: 8px 12px; border: 1px solid #cfdde7; border-radius: 6px; }
   legend { font-weight: 600; }
-  #projects label { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+  .project-search { display: grid; gap: 4px; margin-bottom: 8px; }
+  .project-search input { width: 100%; }
+  .project-results, #selected-projects { overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+  .project-results { max-height: min(18rem, 40dvh); }
+  #projects label { display: flex; align-items: center; gap: 8px; min-height: 44px; padding-inline: 4px; }
   #projects label + label { border-top: 1px solid #e1e9ee; }
-  #projects p { margin: 8px 0; }
+  .project-status { margin: 8px 0; }
+  .project-status:empty { display: none; }
+  #project-error, #selection-limit { color: #a03036; }
+  .project-selection { border-top: 1px solid #e1e9ee; margin-top: 8px; padding-top: 8px; }
+  #selected-projects { list-style: none; max-height: 7rem; margin: 4px 0 0; padding: 0; }
+  #selected-projects li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  #selected-projects button { min-width: 44px; }
   #status { color: #a03036; margin: 12px 0 0; }
   #status:empty { display: none; }
 </style>
@@ -53,7 +63,24 @@ export function consentPage(nonce: string, sharesWebOrigin: boolean): string {
 <form id="grant" hidden>
   <p id="account"></p>
   <p id="access-summary">Застосунок отримає доступ до вибраних проєктів на строк до 30 днів.</p>
-  <fieldset><legend>Проєкти</legend><div id="projects"></div><button type="button" id="more" hidden>Показати ще</button></fieldset>
+  <fieldset id="project-picker">
+    <legend>Проєкти</legend>
+    <label class="project-search" for="project-search">
+      Пошук за назвою
+      <input id="project-search" type="search" maxlength="200" autocomplete="off" enterkeyhint="search" aria-controls="projects">
+    </label>
+    <div id="project-results" class="project-results" role="region" aria-label="Результати пошуку проєктів" tabindex="0">
+      <div id="projects"></div>
+      <p id="project-status" class="project-status" role="status"></p>
+      <p id="project-error" class="project-status" role="alert"></p>
+      <button type="button" id="retry-projects" hidden>Повторити</button>
+    </div>
+    <div class="project-selection">
+      <p id="selection-count" class="project-status" role="status">Вибрано: 0</p>
+      <ul id="selected-projects" aria-label="Вибрані проєкти" hidden></ul>
+      <p id="selection-limit" class="project-status" role="status" hidden>Можна вибрати до 50 проєктів.</p>
+    </div>
+  </fieldset>
   <button id="allow" class="primary" disabled>Дозволити доступ</button>
 </form>
 <button type="button" id="deny" disabled>Відхилити</button>
@@ -83,7 +110,10 @@ const errorMessages = {
   connection_limit: 'Досягнуто ліміту підключень. Відкличте невикористане підключення в налаштуваннях облікового запису.',
 };
 let accessToken, cursor, busy = false, ready = false, leaving = false;
-const rendered = new Set();
+let search = '', searchTimer, projectRequest, projectError = false;
+const selectionLimit = 50;
+const rendered = new Map();
+const selected = new Map();
 let hint;
 function stored(key) {
   try {
@@ -97,10 +127,12 @@ async function send(url, options) {
   try {
     response = await fetch(url, options);
   } catch {
+    options?.signal?.throwIfAborted();
     throw Error('Не вдалося з’єднатися з Typstoria. Спробуйте ще раз.');
   }
   if (response.ok) return response.json();
   const error = await response.json().catch(() => ({}));
+  options?.signal?.throwIfAborted();
   const message = response.status === 401
     ? 'Не вдалося підтвердити вхід. Увійдіть у Typstoria й повторіть дію.'
     : Object.hasOwn(errorMessages, error.error) ? errorMessages[error.error] : 'Не вдалося виконати дію. Спробуйте ще раз.';
@@ -112,9 +144,11 @@ async function send(url, options) {
       // Browser storage can be unavailable.
     }
     accessToken = undefined;
+    cancelProjectSearch();
     $('grant').hidden = true;
     $('web-login').hidden = !sharesWebOrigin;
     $('standalone-login').hidden = sharesWebOrigin;
+    $('status').textContent = message;
   }
   throw Error(message);
 }
@@ -123,8 +157,9 @@ function headers() {
 }
 function syncControls() {
   const locked = busy || leaving;
-  $('allow').disabled = locked || !$('projects').querySelector(':checked');
-  $('more').disabled = locked;
+  $('allow').disabled = locked || !selected.size;
+  $('project-picker').disabled = locked;
+  $('retry-projects').disabled = locked || Boolean(projectRequest || searchTimer);
   $('deny').disabled = locked || !ready;
 }
 async function run(action) {
@@ -141,29 +176,93 @@ async function run(action) {
     syncControls();
   }
 }
-function addProject(project, checked = false) {
+function syncSelection() {
+  const atLimit = selected.size >= selectionLimit;
+  $('selection-count').textContent = 'Вибрано: ' + selected.size;
+  $('selection-limit').hidden = !atLimit;
+  for (const [id, { box }] of rendered) {
+    box.checked = selected.has(id);
+    box.disabled = atLimit && !box.checked;
+  }
+  const list = $('selected-projects');
+  list.replaceChildren();
+  list.hidden = !selected.size;
+  for (const project of selected.values()) {
+    const row = document.createElement('li');
+    const title = document.createElement('span');
+    const remove = document.createElement('button');
+    title.textContent = project.title;
+    remove.type = 'button';
+    remove.textContent = '×';
+    remove.setAttribute('aria-label', 'Прибрати проєкт «' + project.title + '»');
+    remove.onclick = () => {
+      selected.delete(project.id);
+      syncSelection();
+      (rendered.get(project.id)?.box ?? $('project-search')).focus();
+    };
+    row.append(title, remove);
+    list.append(row);
+  }
+  syncControls();
+}
+function addProject(project) {
   if (rendered.has(project.id)) return;
-  rendered.add(project.id);
   const label = document.createElement('label');
   const box = document.createElement('input');
   box.type = 'checkbox';
-  box.name = 'project';
   box.value = project.id;
-  box.checked = checked;
+  box.checked = selected.has(project.id);
+  box.disabled = !box.checked && selected.size >= selectionLimit;
+  rendered.set(project.id, { box, project });
   label.append(box, project.title);
   $('projects').append(label);
 }
-async function projects() {
+function cancelProjectSearch() {
+  clearTimeout(searchTimer);
+  searchTimer = undefined;
+  projectRequest?.abort();
+  projectRequest = undefined;
+}
+function resetProjects() {
+  cancelProjectSearch();
+  cursor = null;
+  projectError = false;
+  rendered.clear();
+  $('projects').replaceChildren();
+  $('retry-projects').hidden = true;
+  $('project-error').textContent = '';
+}
+async function loadProjects() {
+  if (projectRequest || searchTimer || leaving || !accessToken) return;
+  const request = new AbortController();
+  projectRequest = request;
+  projectError = false;
+  $('project-error').textContent = '';
+  $('retry-projects').hidden = true;
+  $('project-status').textContent = cursor ? 'Завантаження наступних проєктів…' : 'Завантаження проєктів…';
+  syncControls();
   const params = new URLSearchParams({ limit: '20' });
+  if (search) params.set('search', search);
   if (cursor) params.set('cursor', cursor);
-  const data = await send('/api/projects?' + params, { headers: headers() });
-  for (const project of data.items) addProject(project);
-  cursor = data.nextCursor;
-  $('more').hidden = !cursor;
-  if (!rendered.size) {
-    const empty = document.createElement('p');
-    empty.textContent = 'У цьому обліковому записі ще немає проєктів.';
-    $('projects').append(empty);
+  try {
+    const data = await send('/api/projects?' + params, { headers: headers(), signal: request.signal });
+    if (projectRequest !== request) return;
+    for (const project of data.items) addProject(project);
+    cursor = data.nextCursor;
+    $('project-status').textContent = rendered.size
+      ? ''
+      : search ? 'За цією назвою проєктів не знайдено.' : 'У цьому обліковому записі ще немає проєктів.';
+  } catch {
+    if (projectRequest !== request) return;
+    projectError = true;
+    $('project-status').textContent = '';
+    $('retry-projects').hidden = false;
+    $('project-error').textContent = 'Не вдалося завантажити проєкти. Спробуйте ще раз.';
+  } finally {
+    if (projectRequest === request) {
+      projectRequest = undefined;
+      syncControls();
+    }
   }
 }
 async function signedIn() {
@@ -173,20 +272,26 @@ async function signedIn() {
     return;
   }
   $('account').textContent = account.email;
-  $('projects').replaceChildren();
-  rendered.clear();
-  cursor = null;
+  resetProjects();
+  selected.clear();
+  search = '';
+  $('project-search').value = '';
   hint = stored(projectKey);
   const age = Date.now() - hint?.createdAt;
   if (hint?.userId === account.id && age >= 0 && age < 600000 &&
       Number.isInteger(hint.projectId) && hint.projectId > 0 && hint.projectId <= 2147483647) {
     const pending = await fetch('/api/projects/' + hint.projectId, { headers: headers() }).catch(() => null);
-    if (pending?.ok) addProject(await pending.json(), true);
+    if (pending?.ok) {
+      const project = await pending.json();
+      selected.set(project.id, project);
+      addProject(project);
+    }
   }
-  await projects();
+  syncSelection();
   $('grant').hidden = false;
   $('web-login').hidden = true;
   $('standalone-login').hidden = true;
+  void loadProjects();
 }
 async function initialize() {
   const data = await send(location.pathname + '/details');
@@ -231,11 +336,48 @@ $('token').onsubmit = (event) => {
     await signedIn();
   });
 };
-$('more').onclick = () => void run(projects);
-$('projects').onchange = syncControls;
+$('project-search').oninput = (event) => {
+  const value = event.target.value.trim();
+  if (value === search) return;
+  search = value;
+  resetProjects();
+  $('project-status').textContent = 'Пошук проєктів…';
+  searchTimer = setTimeout(() => {
+    searchTimer = undefined;
+    void loadProjects();
+  }, 250);
+};
+$('project-search').onkeydown = (event) => {
+  if (event.key !== 'Enter' || event.isComposing) return;
+  event.preventDefault();
+  if (!searchTimer) return;
+  clearTimeout(searchTimer);
+  searchTimer = undefined;
+  void loadProjects();
+};
+$('retry-projects').onclick = () => void loadProjects();
+function loadNextProjects() {
+  if (cursor && !projectError && !busy) void loadProjects();
+}
+const projectResults = $('project-results');
+projectResults.addEventListener('scroll', () => {
+  if (projectResults.scrollHeight - projectResults.scrollTop - projectResults.clientHeight <= 88)
+    loadNextProjects();
+}, { passive: true });
+$('projects').addEventListener('focusin', (event) => {
+  if (event.target.parentElement === $('projects').lastElementChild) loadNextProjects();
+});
+$('projects').onchange = (event) => {
+  const item = rendered.get(Number(event.target.value));
+  if (!item) return;
+  if (!item.box.checked) selected.delete(item.project.id);
+  else if (selected.size < selectionLimit) selected.set(item.project.id, item.project);
+  syncSelection();
+};
 async function finish(body) {
   const result = await send(location.pathname, { method: 'POST', headers: headers(), body: JSON.stringify(body) });
   accessToken = undefined;
+  cancelProjectSearch();
   try {
     const latest = stored(projectKey);
     if (hint && latest?.createdAt === hint.createdAt && latest.userId === hint.userId)
@@ -249,8 +391,8 @@ async function finish(body) {
 $('grant').onsubmit = (event) => {
   event.preventDefault();
   void run(async () => {
-    const projectIds = new FormData(event.target).getAll('project').map(Number);
-    if (!projectIds.length || projectIds.length > 50) throw Error('Виберіть від 1 до 50 проєктів.');
+    const projectIds = [...selected.keys()];
+    if (!projectIds.length || projectIds.length > selectionLimit) throw Error('Виберіть від 1 до 50 проєктів.');
     await finish({ projectIds });
   });
 };
