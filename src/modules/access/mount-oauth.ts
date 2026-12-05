@@ -23,6 +23,11 @@ export function mountOAuth(app: INestApplication): void {
     next();
   });
   router.use(oauthRateLimit());
+  router.get(['/auth', '/auth/:uid', '/interaction/:uid'], (_req, res, next) => {
+    // Keep the OAuth client's popup attached across consent and its redirects.
+    res.setHeader('Cross-Origin-Opener-Policy', 'unsafe-none');
+    next();
+  });
   router.get('/interaction/:uid', (req, res) => oauth.interaction(req, res, 'page'));
   router.get('/interaction/:uid/details', (req, res) => oauth.interaction(req, res, 'details'));
   router.post('/interaction/:uid', json({ limit: '8kb' }), (req, res) =>

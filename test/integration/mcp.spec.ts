@@ -503,6 +503,7 @@ describe('P5 MCP and OAuth integration', () => {
     url.search = new URLSearchParams(params).toString();
     const browser = new Browser();
     const authResponse = await browser.fetch(url.href);
+    expect(authResponse.headers.get('cross-origin-opener-policy')).toBe('unsafe-none');
     if (!authResponse.headers.get('location'))
       throw new Error(
         'OAuth start failed: ' +
@@ -541,6 +542,7 @@ describe('P5 MCP and OAuth integration', () => {
       throw new Error('Consent failed: ' + approved.status + ' ' + (await approved.text()));
     const { resumeUrl } = (await approved.json()) as { resumeUrl: string };
     const resumed = await browser.fetch(new URL(resumeUrl, origin).href);
+    expect(resumed.headers.get('cross-origin-opener-policy')).toBe('unsafe-none');
     const location = resumed.headers.get('location');
     if (!location)
       throw new Error(
