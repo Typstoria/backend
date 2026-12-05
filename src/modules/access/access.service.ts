@@ -171,9 +171,12 @@ export class AccessService {
   }
 }
 
-export function parseOAuthScopes(scope: string): McpScope[] {
-  return [...new Set(scope.split(/\s+/))].filter((value): value is McpScope =>
-    mcpScopeSet.has(value),
-  );
+export const oauthProtocolScopes = ['openid', 'offline_access'] as const;
+
+export function parseOAuthScopes(scope: string): McpScope[] | undefined {
+  const requested = new Set(scope.split(/\s+/).filter(Boolean));
+  for (const protocolScope of oauthProtocolScopes) requested.delete(protocolScope);
+  const scopes = [...requested].filter((value): value is McpScope => mcpScopeSet.has(value));
+  return scopes.length && scopes.length === requested.size ? scopes : undefined;
 }
 const mcpScopeSet = new Set<string>(mcpScopes);

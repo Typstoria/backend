@@ -11,7 +11,7 @@ import { AppConfigService } from '../../config/app-config.service';
 import { SessionService } from '../identity/application/session.service';
 import { User } from '../identity/infrastructure/persistence/entities/user.entity';
 import { readBearerToken } from '../identity/http/auth-request';
-import { AccessService, parseOAuthScopes } from './access.service';
+import { AccessService, oauthProtocolScopes, parseOAuthScopes } from './access.service';
 import { OAuthAdapter } from './oauth-adapter';
 import { consentPage } from './consent-page';
 
@@ -65,6 +65,7 @@ export class OAuthService {
       issuer,
       authorization_endpoint: issuer + '/auth',
       token_endpoint: issuer + '/token',
+      jwks_uri: issuer + '/jwks',
       registration_endpoint: issuer + '/reg',
       revocation_endpoint: issuer + '/token/revocation',
       response_types_supported: ['code'],
@@ -73,7 +74,7 @@ export class OAuthService {
       code_challenge_methods_supported: ['S256'],
       token_endpoint_auth_methods_supported: ['none'],
       revocation_endpoint_auth_methods_supported: ['none'],
-      scopes_supported: mcpScopes,
+      scopes_supported: [...oauthProtocolScopes, ...mcpScopes],
       authorization_response_iss_parameter_supported: true,
       client_id_metadata_document_supported: false,
     };
@@ -93,7 +94,7 @@ export class OAuthService {
       );
     const settings: Configuration = {
       adapter,
-      // The library requires a signing key; this OAuth-only provider issues opaque access tokens.
+      // The provider signs ID tokens and issues opaque access tokens for MCP.
       jwks: {
         keys: [
           {
@@ -105,8 +106,8 @@ export class OAuthService {
           },
         ],
       },
-      // OAuth only. Client identities are authenticated by the existing verified web session.
-      scopes: ['offline_access', ...mcpScopes],
+      // The verified Typstoria session supplies the subject for clients requesting OpenID.
+      scopes: [...oauthProtocolScopes, ...mcpScopes],
       clientAuthMethods: ['none'],
       clientDefaults: {
         token_endpoint_auth_method: 'none',
@@ -282,12 +283,7 @@ export class OAuthService {
       const client = await provider.Client.find(clientId);
       const scope = String(details.params.scope ?? '');
       const scopes = parseOAuthScopes(scope);
-      if (
-        !client ||
-        !scopes.length ||
-        scopes.length !==
-          new Set(scope.split(/\s+/).filter((s) => s && s !== 'offline_access')).size
-      ) {
+      if (!client || !scopes) {
         res.status(400).json({ error: 'invalid_scope' });
         return;
       }

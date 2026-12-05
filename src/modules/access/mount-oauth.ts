@@ -36,15 +36,8 @@ export function mountOAuth(app: INestApplication): void {
       if (!url.searchParams.has('scope'))
         url.searchParams.set('scope', 'projects:read documents:read context:read history:read');
       const requested = url.searchParams.get('scope') ?? '';
-      const scopes = new Set(
-        requested
-          .trim()
-          .split(/\s+/)
-          .filter((scope) => scope && scope !== 'offline_access'),
-      );
       if (
-        !scopes.size ||
-        parseOAuthScopes(requested).length !== scopes.size ||
+        !parseOAuthScopes(requested) ||
         (url.searchParams.has('response_mode') && url.searchParams.get('response_mode') !== 'query')
       ) {
         res.status(400).json({ error: 'invalid_request' });

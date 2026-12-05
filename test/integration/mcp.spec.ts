@@ -516,7 +516,10 @@ describe('P5 MCP and OAuth integration', () => {
     expect(consentHtml).toContain('Дозволити доступ');
     expect(consentHtml).toContain('const sharesWebOrigin = true;');
     const details = await browser.fetch(interaction + '/details');
-    expect(await details.json()).toMatchObject({ name: 'Test desktop', scopes: scopes.split(' ') });
+    expect(await details.json()).toMatchObject({
+      name: 'Test desktop',
+      scopes: scopes.split(' ').filter((scope) => scope !== 'openid' && scope !== 'offline_access'),
+    });
     const approve = (projectIds: number[], overrideOrigin = origin) =>
       browser.fetch(interaction, {
         method: 'POST',
@@ -569,6 +572,39 @@ describe('P5 MCP and OAuth integration', () => {
       });
     return { exchange, refresh };
   }
+
+  it('authorizes clients requesting OpenID and offline access without exposing extra MCP grants', async () => {
+    const flow = await authorize('openid offline_access projects:read documents:read');
+    const response = await flow.exchange();
+    expect(response.status).toBe(200);
+    const tokens = (await response.json()) as {
+      access_token: string;
+      refresh_token: string;
+      id_token: string;
+      scope: string;
+    };
+    expect(tokens.access_token).toEqual(expect.any(String));
+    expect(tokens.refresh_token).toEqual(expect.any(String));
+    const [header, claims, signature] = tokens.id_token.split('.');
+    expect(signature).toBeTruthy();
+    expect(JSON.parse(Buffer.from(claims!, 'base64url').toString())).toMatchObject({
+      iss: origin + '/oauth',
+      sub: String(user.id),
+    });
+    const jwks = await http().get('/oauth/jwks').expect(200);
+    expect(jwks.body.keys).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kid: JSON.parse(Buffer.from(header!, 'base64url').toString()).kid,
+        }),
+      ]),
+    );
+    expect(tokens.scope.split(' ').sort()).toEqual(['documents:read', 'projects:read']);
+    const client = await connect(tokens.access_token);
+    expect((await call(client, 'list_projects')).structuredContent).toMatchObject({
+      items: [{ id: project.projectId }],
+    });
+  });
 
   it('discovers OAuth, binds PKCE and resource, rotates refresh and invalidates reused families', async () => {
     const flow = await authorize();
