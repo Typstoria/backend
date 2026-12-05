@@ -416,6 +416,47 @@ describe('project lifecycle with PostgreSQL and private local storage', () => {
     expect(others.body.items.map((item: { id: number }) => item.id)).toEqual([foreign]);
   });
 
+  it.each([
+    'templates',
+    'shares',
+    'revisions',
+    'proposals',
+    'annotations',
+    'backup/runs',
+    'access/connections',
+  ])(
+    'rejects unsupported search for %s instead of silently ignoring it (BUG-005)',
+    async (list) => {
+      const created = (await create().expect(201)).body as ProjectCreatedDto;
+      let path = `/api/projects/${created.projectId}/${list}`;
+      if (list === 'templates') path = '/api/templates';
+      if (list === 'access/connections') path = '/api/access/connections';
+      if (list === 'shares') {
+        const template = await client()
+          .post(`/api/projects/${created.projectId}/template-versions`)
+          .auth(token, { type: 'bearer' })
+          .send({ title: 'Pagination fixture', revisionId: created.revisionId })
+          .expect(201);
+        path = `/api/templates/${template.body.id}/shares`;
+      }
+      const page = await client()
+        .get(path)
+        .auth(token, { type: 'bearer' })
+        .query({ limit: 1, cursor: 2147483647 })
+        .expect(200);
+      expect(Array.isArray(page.body.items)).toBe(true);
+      const rejected = await client()
+        .get(path)
+        .auth(token, { type: 'bearer' })
+        .query({ limit: 1, search: 'no matching record' })
+        .expect(400);
+      expect(rejected.body.error).toMatchObject({
+        code: 'VALIDATION_FAILED',
+        details: { messages: ['property search should not exist'] },
+      });
+    },
+  );
+
   it('searches literal case-insensitive title substrings across filtered cursor pages', async () => {
     const alpha = (await create(randomUUID(), token, 'Find Alpha')).body.projectId as number;
     await create(randomUUID(), token, 'Noise between results').expect(201);

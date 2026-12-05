@@ -29,6 +29,8 @@
 
 Коди: 400 invalid schema; 401/403/404 доступ; 409 state conflict; 413 size limit; 415 unsupported type; 422 structural validation; 429 quota/rate limit; 503 temporary dependency failure. Typst error — результат CompileJob, а не HTTP 422 для успішно створеного job.
 
+Параметр `search` для списків підтримує лише `GET /api/projects` (пошук за назвою). Списки templates, template shares, revisions, proposals, annotations, backup runs та OAuth connections приймають `limit`/`cursor`, але відхиляють `search` з `400 VALIDATION_FAILED`, щоб не повертати нефільтровані результати під виглядом пошуку.
+
 ## 2. REST поверхні
 
 | Область          | Запропоновані маршрути                                                                                                                                        |

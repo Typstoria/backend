@@ -26,7 +26,7 @@ export function typstDiagnostics(
   return diagnostics;
 }
 
-// Typst 0.14's short diagnostics use 1-based Unicode-scalar columns, not byte or UTF-16 columns.
+// Typst 0.14.2 short diagnostics use 1-based lines but 0-based Unicode-scalar columns.
 function diagnosticPoint(bytes: Buffer, line: number, column: number): CompileDiagnostic['range'] {
   const text = bytes.toString('utf8');
   if (
@@ -34,7 +34,7 @@ function diagnosticPoint(bytes: Buffer, line: number, column: number): CompileDi
     !Number.isSafeInteger(line) ||
     !Number.isSafeInteger(column) ||
     line < 1 ||
-    column < 1
+    column < 0
   )
     return null;
   const hasBom = text.startsWith('\uFEFF');
@@ -43,10 +43,10 @@ function diagnosticPoint(bytes: Buffer, line: number, column: number): CompileDi
   ];
   if (sourceLine === undefined) return null;
   const scalars = [...sourceLine];
-  if (column - 1 > scalars.length) return null;
+  if (column > scalars.length) return null;
   const start = {
     line: line - 1,
-    character: scalars.slice(0, column - 1).join('').length + (hasBom && line === 1 ? 1 : 0),
+    character: scalars.slice(0, column).join('').length + (hasBom && line === 1 ? 1 : 0),
   };
   // CLI provides only a start location: represent an exact point without inventing an end span.
   return { start, end: { ...start } };

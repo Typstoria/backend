@@ -119,8 +119,7 @@ describe('real Linux Typst sandbox', () => {
   it('reports exact UTF-16 points for Ukrainian text, emoji and a UTF-8 BOM', async () => {
     const line = '\uFEFFТекст 😀 #unknown';
     const result = await runner.compile({ mainFileId: 1, files: [file('main.typ', line)] });
-    // The compiler points at the start of the #expression, including its hash.
-    const point = { line: 0, character: line.indexOf('#') };
+    const point = { line: 0, character: line.indexOf('unknown') };
     expect(result.diagnostics).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ fileId: 1, range: { start: point, end: point } }),

@@ -1,10 +1,10 @@
+import { PaginationQueryDto } from '../../common/http/pagination-query.dto';
 import { Controller, Delete, Get, HttpCode, Query, Req, UseInterceptors } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { IdParam } from '../../common/ids/parse-id.pipe';
 import { VerifiedRequired } from '../identity/http/auth-policy';
 import type { AuthRequest } from '../identity/http/auth-request';
 import { NoStoreInterceptor } from '../identity/http/no-store.interceptor';
-import { ListProjectsQueryDto } from '../projects/http/projects.dto';
 import { AccessGrantListDto, OAuthAvailabilityDto } from './access.dto';
 import { AccessService } from './access.service';
 import { OAuthService } from './oauth.service';
@@ -31,7 +31,7 @@ export class AccessController {
   @Get('connections')
   connections(
     @Req() req: AuthRequest,
-    @Query() query: ListProjectsQueryDto,
+    @Query() query: PaginationQueryDto,
   ): Promise<AccessGrantListDto> {
     return this.access.list(req.actor!, req.identity!.user.authVersion, query.limit, query.cursor);
   }

@@ -1,3 +1,4 @@
+import { PaginationQueryDto } from '../../../common/http/pagination-query.dto';
 import { MaterialMetadataDto } from '../../context/material-metadata.dto';
 import { Transform } from 'class-transformer';
 import { IsInt, IsString, Length, Matches, Max, Min, ValidateIf } from 'class-validator';
@@ -5,14 +6,13 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { entityIdSchema } from '../../../common/http/entity-id-schema';
 import { parseEntityId } from '../../../common/ids/numeric-id';
 import {
-  ListProjectsQueryDto,
   ProjectCreatedDto,
   ProjectFileDto,
   ProjectRevisionDto,
 } from '../../projects/http/projects.dto';
 import type { HistoryErrorCode, HistorySyncStatus } from '../domain/git-history';
 
-export class ListRevisionsQueryDto extends ListProjectsQueryDto {
+export class ListRevisionsQueryDto extends PaginationQueryDto {
   /** Last revision number from the previous page; newer revisions appear first. */
   @ApiProperty({
     ...entityIdSchema,

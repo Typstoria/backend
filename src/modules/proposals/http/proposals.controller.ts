@@ -1,3 +1,4 @@
+import { PaginationQueryDto } from '../../../common/http/pagination-query.dto';
 import {
   Body,
   Controller,
@@ -42,7 +43,6 @@ import type { AuthRequest } from '../../identity/http/auth-request';
 import { NoStoreInterceptor } from '../../identity/http/no-store.interceptor';
 import { changeOperationModels } from '../../projects/http/project-changes.dto';
 import { projectChangesExamples } from '../../projects/http/project-changes.examples';
-import { ListProjectsQueryDto } from '../../projects/http/projects.dto';
 import { ProposalsService } from '../application/proposals.service';
 import {
   AcceptProposalDto,
@@ -102,7 +102,7 @@ export class ProposalsController {
   })
   list(
     @IdParam('projectId') projectId: number,
-    @Query() query: ListProjectsQueryDto,
+    @Query() query: PaginationQueryDto,
     @Req() request: AuthRequest,
   ): Promise<ProposalListDto> {
     return this.proposals.list(request.actor!, projectId, query);

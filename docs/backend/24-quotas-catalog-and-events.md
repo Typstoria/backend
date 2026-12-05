@@ -62,7 +62,7 @@ data: {"projectId":1,"revisionId":12,"reset":true}
 
 ## CLI-помилки та UTF-16
 
-Compile diagnostics повертають `range.start`/`range.end` у нульових UTF-16 координатах. Typst 0.14.2 short diagnostics містять лише початкову позицію: `start === end` позначає точку, повний end span не вигадується. Unknown file/invalid coordinate/non-UTF-8 source лишають `range: null`. Adapter враховує Unicode scalar columns, українські літери, emoji, CRLF та UTF-8 BOM. Tinymist діагностика редактора й далі використовує його власні ranges/document versions.
+Compile diagnostics повертають `range.start`/`range.end` у нульових UTF-16 координатах. Typst 0.14.2 short diagnostics містять лише початкову позицію: `start === end` позначає точку, повний end span не вигадується. Unknown file/invalid coordinate/non-UTF-8 source лишають `range: null`. У CLI Typst 0.14.2 номери рядків починаються з 1, Unicode-scalar стовпці — з 0; adapter не віднімає одиницю від стовпця перед перетворенням у UTF-16. Adapter враховує Unicode scalar columns, українські літери, emoji, CRLF та UTF-8 BOM. Tinymist діагностика редактора й далі використовує його власні ranges/document versions.
 
 ## БД та довгі каскади
 

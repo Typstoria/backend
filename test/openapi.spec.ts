@@ -131,6 +131,23 @@ describe('offline OpenAPI generation', () => {
           properties: { type: { enum: ['updateText'] } },
         });
         const listProjects = document.paths['/api/projects']?.get;
+        expect(listProjects?.parameters).toEqual(
+          expect.arrayContaining([expect.objectContaining({ in: 'query', name: 'search' })]),
+        );
+        for (const path of [
+          '/api/templates',
+          '/api/templates/{templateId}/shares',
+          '/api/projects/{projectId}/revisions',
+          '/api/projects/{projectId}/proposals',
+          '/api/projects/{projectId}/annotations',
+          '/api/projects/{projectId}/backup/runs',
+          '/api/access/connections',
+        ]) {
+          expect(document.paths[path]?.get).toBeDefined();
+          expect(document.paths[path]?.get?.parameters).not.toEqual(
+            expect.arrayContaining([expect.objectContaining({ in: 'query', name: 'search' })]),
+          );
+        }
         expect(listProjects?.security).toEqual([{ bearer: [] }]);
         expect(listProjects?.responses['200']).toMatchObject({
           content: {

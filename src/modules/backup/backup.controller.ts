@@ -1,3 +1,4 @@
+import { PaginationQueryDto } from '../../common/http/pagination-query.dto';
 import {
   Body,
   Controller,
@@ -33,7 +34,6 @@ import type { ContextRequest } from '../../common/http/request-context';
 import type { AuthRequest } from '../identity/http/auth-request';
 import { Public } from '../identity/http/auth-policy';
 import { NoStoreInterceptor } from '../identity/http/no-store.interceptor';
-import { ListProjectsQueryDto } from '../projects/http/projects.dto';
 import { GithubConnections } from './github-connections.service';
 import { BackupService } from './backup.service';
 import {
@@ -196,7 +196,7 @@ export class BackupController {
   @Get('runs')
   list(
     @IdParam('projectId') projectId: number,
-    @Query() input: ListProjectsQueryDto,
+    @Query() input: PaginationQueryDto,
     @Req() req: AuthRequest,
   ): Promise<BackupRunListDto> {
     return this.backups.list(req.actor!, projectId, input.limit, input.cursor);

@@ -4,6 +4,7 @@ import { IsInt, IsOptional, IsString, Length, Matches, Max, MaxLength, Min } fro
 import { ApiProperty } from '@nestjs/swagger';
 import { parseEntityId } from '../../../common/ids/numeric-id';
 import { entityIdSchema as entityId } from '../../../common/http/entity-id-schema';
+import { PaginationQueryDto } from '../../../common/http/pagination-query.dto';
 
 export class CreateProjectDto {
   /** Project title; surrounding whitespace is removed. @example Дипломна робота */
@@ -17,28 +18,7 @@ export class CreateProjectDto {
 
 export class RenameProjectDto extends CreateProjectDto {}
 
-export class ListProjectsQueryDto {
-  /** Last project ID from the previous page; projects are ordered by ID descending. */
-  @ApiProperty({ ...entityId, required: false })
-  @Transform(({ value }: { value: unknown }) =>
-    typeof value === 'string' ? (parseEntityId(value) ?? value) : value,
-  )
-  @IsOptional()
-  @IsInt()
-  @Min(1)
-  @Max(2147483647)
-  cursor?: number;
-
-  /** Number of projects per page. */
-  @ApiProperty({ type: 'integer', minimum: 1, maximum: 100, default: 20, required: false })
-  @Transform(({ value }: { value: unknown }) =>
-    typeof value === 'string' ? (parseEntityId(value) ?? value) : value,
-  )
-  @IsInt()
-  @Min(1)
-  @Max(100)
-  limit: number = 20;
-
+export class ListProjectsQueryDto extends PaginationQueryDto {
   /** Optional case-insensitive title substring; surrounding whitespace is ignored. */
   @ApiProperty({ type: String, maxLength: 200, required: false })
   @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))

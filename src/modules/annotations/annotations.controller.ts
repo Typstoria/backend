@@ -1,3 +1,4 @@
+import { PaginationQueryDto } from '../../common/http/pagination-query.dto';
 import {
   Body,
   Controller,
@@ -22,13 +23,13 @@ import type { ContextRequest } from '../../common/http/request-context';
 import { IdParam } from '../../common/ids/parse-id.pipe';
 import type { AuthRequest } from '../identity/http/auth-request';
 import { NoStoreInterceptor } from '../identity/http/no-store.interceptor';
-import { ListProjectsQueryDto, FileRevisionQueryDto } from '../projects/http/projects.dto';
+import { FileRevisionQueryDto } from '../projects/http/projects.dto';
 import { IntersectionType } from '@nestjs/swagger';
 import { IsInt, Max, Min } from 'class-validator';
 import { AnnotationListDto, CreateAnnotationDto, UpdateAnnotationDto } from './annotation.dto';
 import { AnnotationsService } from './annotations.service';
 
-class ListAnnotationsDto extends IntersectionType(ListProjectsQueryDto, FileRevisionQueryDto) {}
+class ListAnnotationsDto extends IntersectionType(PaginationQueryDto, FileRevisionQueryDto) {}
 class AnnotationVersionDto {
   @IsInt() @Min(1) @Max(2147483647) expectedAnnotationVersion!: number;
 }

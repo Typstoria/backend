@@ -1,3 +1,4 @@
+import { PaginationQueryDto } from '../../common/http/pagination-query.dto';
 import {
   Body,
   Controller,
@@ -27,7 +28,7 @@ import type { ContextRequest } from '../../common/http/request-context';
 import type { AuthRequest } from '../identity/http/auth-request';
 import { Public } from '../identity/http/auth-policy';
 import { NoStoreInterceptor } from '../identity/http/no-store.interceptor';
-import { ListProjectsQueryDto, ProjectCreatedDto } from '../projects/http/projects.dto';
+import { ProjectCreatedDto } from '../projects/http/projects.dto';
 import { TemplatesService } from './templates.service';
 import {
   CopyTemplateDto,
@@ -109,7 +110,7 @@ export class TemplatesController {
   }
   /** List the owner's immutable template versions. */
   @Get('templates')
-  list(@Query() q: ListProjectsQueryDto, @Req() req: AuthRequest): Promise<TemplateListDto> {
+  list(@Query() q: PaginationQueryDto, @Req() req: AuthRequest): Promise<TemplateListDto> {
     return this.templates.list(req.actor!, q.limit, q.cursor);
   }
   /** Inspect an owned template version. IDs belong to templates, not source projects. */
@@ -194,7 +195,7 @@ export class TemplatesController {
   @ApiParam({ name: 'templateId', schema: entityIdSchema })
   shares(
     @IdParam('templateId') id: number,
-    @Query() q: ListProjectsQueryDto,
+    @Query() q: PaginationQueryDto,
     @Req() req: AuthRequest,
   ): Promise<TemplateShareListDto> {
     return this.templates.shares(req.actor!, id, q.limit, q.cursor);

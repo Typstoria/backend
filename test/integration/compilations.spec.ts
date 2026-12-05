@@ -449,6 +449,39 @@ describe('accepted revision compilation jobs', () => {
     expect((await download(second.id).expect(200)).body).toEqual(pdf);
   });
 
+  (hasRealTypstRunner ? it : it.skip).each([
+    ['ASCII', '#let x = arg_undefined()', 9],
+    ['Unicode with emoji', 'Ї😀#let x = arg_undefined()', 12],
+    ['UTF-8 BOM', '\uFEFF#let x = arg_undefined()', 10],
+  ] as const)(
+    'returns the exact UTF-16 diagnostic through the real compiler and API for %s (BUG-001)',
+    async (_label, content, character) => {
+      const runner = realTypstRunner(join(root, 'diagnostics'));
+      compile.mockImplementation((input, signal) => runner.compile(input, signal));
+      const revision = (
+        await save([{ type: 'updateText', fileId: project.mainFileId, content }]).expect(201)
+      ).body as ProjectCreatedDto;
+      const job = (await create(revision.revisionId).expect(202)).body as { id: number };
+      await processor.process(job.id);
+      const result = await get(job.id).expect(200);
+      const point = { line: 0, character };
+      expect(result.body).toMatchObject({
+        status: 'failed',
+        errorCode: 'TYPST_ERROR',
+        artifactAvailable: false,
+        diagnostics: expect.arrayContaining([
+          expect.objectContaining({
+            fileId: project.mainFileId,
+            path: 'main.typ',
+            message: 'unknown variable: arg_undefined',
+            range: { start: point, end: point },
+          }),
+        ]),
+      });
+    },
+    30_000,
+  );
+
   (hasRealTypstRunner ? it : it.skip)(
     'compiles an uploaded resource through the real API, database worker, sandbox and private artifact storage',
     async () => {

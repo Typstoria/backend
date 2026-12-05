@@ -1,3 +1,4 @@
+import type { PaginationQueryDto } from '../../../common/http/pagination-query.dto';
 import { checkRevisionQuota } from '../../files/infrastructure/owner-quota';
 import { readMaterials, changeMaterials } from '../../context/material-draft';
 import { AnnotationsService } from '../../annotations/annotations.service';
@@ -38,7 +39,7 @@ import { ProjectRevision } from '../../revisions/infrastructure/persistence/enti
 import { ProjectSnapshot } from '../../revisions/infrastructure/persistence/entities/project-snapshot.entity';
 import { SnapshotFile } from '../../revisions/infrastructure/persistence/entities/snapshot-file.entity';
 import { stageSnapshot, writeSnapshot } from '../../revisions/infrastructure/write-snapshot';
-import type { ListProjectsQueryDto, ProjectFileDto } from '../../projects/http/projects.dto';
+import type { ProjectFileDto } from '../../projects/http/projects.dto';
 import type {
   CreateProposalDto,
   UpdateProposalDto,
@@ -126,7 +127,7 @@ export class ProposalsService {
   async list(
     actor: UserActor,
     projectId: number,
-    query: ListProjectsQueryDto,
+    query: PaginationQueryDto,
   ): Promise<ProposalListDto> {
     requireScope(actor, 'changes:read');
     const project = await this.projects.ownedProject(this.database.manager, actor, projectId);
