@@ -289,6 +289,8 @@ export class OAuthService {
       }
       if (kind === 'page') {
         const nonce = randomBytes(24).toString('base64');
+        // Keep the OAuth client's popup attached so its callback can notify the opener.
+        res.setHeader('Cross-Origin-Opener-Policy', 'unsafe-none');
         res.setHeader(
           'Content-Security-Policy',
           `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`,

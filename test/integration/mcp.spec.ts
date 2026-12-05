@@ -459,7 +459,10 @@ describe('P5 MCP and OAuth integration', () => {
     scopes = 'projects:read documents:read',
     expectedProjects = [project.projectId],
   ) {
-    const discovery = await http().get('/.well-known/oauth-protected-resource/mcp').expect(200);
+    const discovery = await http()
+      .get('/.well-known/oauth-protected-resource/mcp')
+      .expect('Cross-Origin-Opener-Policy', 'same-origin')
+      .expect(200);
     expect(discovery.body).toMatchObject({
       resource: origin + '/mcp',
       authorization_servers: [origin + '/oauth'],
@@ -511,6 +514,7 @@ describe('P5 MCP and OAuth integration', () => {
     expect(interaction).toMatch(new RegExp('^' + origin + '/oauth/interaction/'));
     const page = await browser.fetch(interaction);
     expect(page.status).toBe(200);
+    expect(page.headers.get('cross-origin-opener-policy')).toBe('unsafe-none');
     expect(page.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
     const consentHtml = await page.text();
     expect(consentHtml).toContain('Дозволити доступ');
