@@ -161,7 +161,9 @@ describe('P7 templates, shares and ZIP transfer', () => {
   });
   it('lists public system fixtures, copies revision 1 idempotently and compiles every template', async () => {
     const list = await client().get('/api/templates/system').expect(200);
-    expect(list.body).toHaveLength(3);
+    expect(list.body).toContainEqual(
+      expect.objectContaining({ key: 'bug-report', title: 'Баг-репорт' }),
+    );
     if (process.env.TEST_TYPST_BINARY_PATH) {
       const runner = realTypstRunner(join(root, 'sandbox'));
       compile.mockImplementation((input, signal) => runner.compile(input, signal));

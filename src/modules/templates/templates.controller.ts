@@ -29,6 +29,7 @@ import type { AuthRequest } from '../identity/http/auth-request';
 import { Public } from '../identity/http/auth-policy';
 import { NoStoreInterceptor } from '../identity/http/no-store.interceptor';
 import { ProjectCreatedDto } from '../projects/http/projects.dto';
+import { systemTemplates } from './system-templates';
 import { TemplatesService } from './templates.service';
 import {
   CopyTemplateDto,
@@ -64,7 +65,7 @@ export class SystemTemplatesController {
   /** Preview a built-in template. */
   @Get('templates/system/:key')
   @Public()
-  @ApiParam({ name: 'key', enum: ['blank', 'article', 'report'] })
+  @ApiParam({ name: 'key', enum: systemTemplates.map(({ key }) => key) })
   system(@Param('key') key: string): TemplatePreviewDto {
     return this.templates.systemPreview(key);
   }
@@ -72,6 +73,7 @@ export class SystemTemplatesController {
   /** Document files for rendering the first page in the browser. */
   @Get('templates/system/:key/cover-source')
   @Public()
+  @ApiParam({ name: 'key', enum: systemTemplates.map(({ key }) => key) })
   @ApiProduces('application/zip')
   @ApiOkResponse({ schema: { type: 'string', format: 'binary' } })
   async coverSource(@Param('key') key: string): Promise<StreamableFile> {
@@ -79,7 +81,7 @@ export class SystemTemplatesController {
   }
   @ApiBearerAuth('bearer')
   @Post('templates/system/:key/copy')
-  @ApiParam({ name: 'key', enum: ['blank', 'article', 'report'] })
+  @ApiParam({ name: 'key', enum: systemTemplates.map(({ key }) => key) })
   @ApiHeader({ name: 'Idempotency-Key', required: true })
   copySystem(
     @Param('key') slug: string,

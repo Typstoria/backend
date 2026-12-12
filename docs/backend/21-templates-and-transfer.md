@@ -4,7 +4,7 @@
 
 ## Короткий сценарій у Swagger
 
-1. `GET /templates/system` — три вбудовані шаблони: `blank`, `article`, `report`. `GET /templates/system/:key` показує склад; `POST /templates/system/:key/copy` з `{ "title": "Моя стаття" }` і `Idempotency-Key` створює проєкт. Перегляд публічний, копіювання потребує web Bearer перевіреного користувача.
+1. `GET /templates/system` — вбудовані шаблони `blank`, `article`, `report`, `bug-report`. `GET /templates/system/:key` показує склад; `POST /templates/system/:key/copy` з `{ "title": "Моя стаття" }` і `Idempotency-Key` створює проєкт. Перегляд публічний, копіювання потребує web Bearer перевіреного користувача.
 2. Підготувати свій проєкт, взяти accepted `revisionId` зі `/state` та викликати `POST /projects/:p/template-versions`:
 
 ```json
